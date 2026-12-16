@@ -91,7 +91,7 @@ async def get_workspace_coverage(
 
     for doc in docs:
         doc_records = records_by_doc.get(doc.id, [])
-        doc_total = len(doc_records) if doc_records else doc.page_count
+        doc_total = max(doc.page_count, len(doc_records))
         doc_indexed = sum(1 for r in doc_records if r.status == "INDEXED")
         doc_ocr = sum(1 for r in doc_records if r.status == "OCR_APPLIED")
         doc_skipped = sum(1 for r in doc_records if r.status == "SKIPPED")

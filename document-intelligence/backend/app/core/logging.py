@@ -8,9 +8,20 @@ from typing import Any
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
+SAFE_OBSERVABILITY_FIELDS: tuple[str, ...] = (
+    "job_id",
+    "document_id",
+    "task_id",
+    "stage",
+    "page_range",
+    "retry_count",
+    "failure_reason",
+    "duration_ms",
+)
+
 
 class JsonLogFormatter(logging.Formatter):
-    """Format log records as single-line JSON without leaking secrets."""
+    """Format log records as single-line JSON without leaking secrets or document contents."""
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
@@ -20,6 +31,10 @@ class JsonLogFormatter(logging.Formatter):
             "request_id": request_id_ctx.get("-"),
             "message": record.getMessage(),
         }
+        for field in SAFE_OBSERVABILITY_FIELDS:
+            val = getattr(record, field, None)
+            if val is not None:
+                payload[field] = val
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)

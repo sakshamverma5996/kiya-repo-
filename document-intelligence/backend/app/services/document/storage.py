@@ -120,6 +120,10 @@ class StorageBackend(ABC):
     def health_check(self) -> tuple[bool, str | None]:
         """Return (is_healthy, error_message_if_unhealthy)."""
 
+    def resolve_local_path(self, storage_uri: str) -> Path | None:
+        """Return a validated local filesystem path when backed by local disk, else None."""
+        return None
+
 
 class LocalStorageBackend(StorageBackend):
     """Filesystem storage backend rooted strictly at base_dir."""
@@ -171,6 +175,12 @@ class LocalStorageBackend(StorageBackend):
     def exists(self, storage_uri: str) -> bool:
         target = self._resolve_uri(storage_uri)
         return target.is_file()
+
+    def resolve_local_path(self, storage_uri: str) -> Path | None:
+        target = self._resolve_uri(storage_uri)
+        if not target.is_file():
+            raise FileNotFoundError(f"Stored object not found: {storage_uri}")
+        return target
 
     def delete(self, storage_uri: str) -> None:
         target = self._resolve_uri(storage_uri)

@@ -6,6 +6,7 @@ import re
 import statistics
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -242,16 +243,26 @@ def _extract_tables(
 def extract_pdf(
     workspace_id: str | UUID,
     document_id: str | UUID,
-    data: bytes,
+    data: bytes | None = None,
     *,
+    file_path: Path | None = None,
     force_ocr: bool = False,
     storage: StorageBackend | None = None,
     batch_pages: int | None = None,
     max_pages: int | None = None,
     ocr_adapter: PaddleOCRAdapter | None = None,
+    skip_pages: set[int] | None = None,
     progress_callback: Callable[[int, int, int], None] | None = None,
+    batch_callback: Callable[
+        [int, int, int, list[ExtractedPageDTO], list[ExtractedCoverageItemDTO], list[str]],
+        None,
+    ]
+    | None = None,
 ) -> ExtractionResultDTO:
-    """Extract 1-indexed pages, pt bboxes, tables, previews, and scanned-page OCR from PDF bytes."""
+    """Extract 1-indexed pages, pt bboxes, tables, previews, and scanned-page OCR from a PDF."""
+    if data is None and file_path is None:
+        raise ValueError("Either data or file_path must be provided to extract_pdf")
+
     try:
         import pymupdf as fitz
     except ImportError:
@@ -274,12 +285,13 @@ def extract_pdf(
     doc_id_str = str(UUID(str(document_id)))
     batch_size, effective_max_pages = _read_ingestion_limits(batch_pages, max_pages)
     adapter = ocr_adapter or PaddleOCRAdapter()
+    skipped_page_set = set(skip_pages) if skip_pages else set()
 
     pages_out: list[ExtractedPageDTO] = []
     coverage_out: list[ExtractedCoverageItemDTO] = []
     warnings: list[str] = []
 
-    doc = fitz.open(stream=data, filetype="pdf")
+    doc = fitz.open(str(file_path)) if file_path is not None else fitz.open(stream=data, filetype="pdf")
     try:
         total_pages = len(doc)
         if total_pages == 0:
@@ -307,13 +319,21 @@ def extract_pdf(
 
         for batch_start in range(0, total_pages, batch_size):
             batch_end = min(batch_start + batch_size, total_pages)
+            batch_pages_out: list[ExtractedPageDTO] = []
+            batch_cov_out: list[ExtractedCoverageItemDTO] = []
+            batch_warnings: list[str] = []
+
             for page_idx in range(batch_start, batch_end):
                 page_number = page_idx + 1
+                if page_number in skipped_page_set:
+                    processed_count += 1
+                    continue
+
                 if page_number > effective_max_pages:
                     err = (
                         f"Page {page_number} exceeds max page bound ({effective_max_pages})"
                     )
-                    pages_out.append(
+                    batch_pages_out.append(
                         ExtractedPageDTO(
                             page_number=page_number,
                             sheet_name=None,
@@ -327,7 +347,7 @@ def extract_pdf(
                             metadata={"error": err},
                         )
                     )
-                    coverage_out.append(
+                    batch_cov_out.append(
                         ExtractedCoverageItemDTO(
                             page_number=page_number,
                             sheet_name=None,
@@ -384,12 +404,12 @@ def extract_pdf(
                                 "force_ocr": force_ocr,
                             }
                         )
-                        pages_out.append(ocr_page)
-                        coverage_out.append(ocr_cov)
+                        batch_pages_out.append(ocr_page)
+                        batch_cov_out.append(ocr_cov)
                         if ocr_cov.status == "FAILED":
                             failed_count += 1
                             if ocr_cov.error_reason:
-                                warnings.append(
+                                batch_warnings.append(
                                     f"Page {page_number}: {ocr_cov.error_reason}"
                                 )
                         else:
@@ -512,7 +532,7 @@ def extract_pdf(
                     if not full_text and native_raw.strip():
                         full_text = native_raw.strip()
 
-                    pages_out.append(
+                    batch_pages_out.append(
                         ExtractedPageDTO(
                             page_number=page_number,
                             sheet_name=None,
@@ -530,7 +550,7 @@ def extract_pdf(
                         )
                     )
                     if full_text or elements:
-                        coverage_out.append(
+                        batch_cov_out.append(
                             ExtractedCoverageItemDTO(
                                 page_number=page_number,
                                 sheet_name=None,
@@ -541,7 +561,7 @@ def extract_pdf(
                             )
                         )
                     else:
-                        coverage_out.append(
+                        batch_cov_out.append(
                             ExtractedCoverageItemDTO(
                                 page_number=page_number,
                                 sheet_name=None,
@@ -554,8 +574,8 @@ def extract_pdf(
                     processed_count += 1
                 except Exception as exc:
                     err_msg = f"Failed to extract page {page_number}: {exc}"
-                    warnings.append(err_msg)
-                    pages_out.append(
+                    batch_warnings.append(err_msg)
+                    batch_pages_out.append(
                         ExtractedPageDTO(
                             page_number=page_number,
                             sheet_name=None,
@@ -569,7 +589,7 @@ def extract_pdf(
                             metadata={"error": str(exc)},
                         )
                     )
-                    coverage_out.append(
+                    batch_cov_out.append(
                         ExtractedCoverageItemDTO(
                             page_number=page_number,
                             sheet_name=None,
@@ -581,8 +601,28 @@ def extract_pdf(
                     )
                     failed_count += 1
 
+            if batch_callback is not None:
+                if batch_pages_out or batch_cov_out or batch_warnings:
+                    batch_callback(
+                        batch_start + 1,
+                        batch_end,
+                        total_pages,
+                        batch_pages_out,
+                        batch_cov_out,
+                        batch_warnings,
+                    )
+                if batch_warnings:
+                    warnings.extend(batch_warnings)
+            else:
+                pages_out.extend(batch_pages_out)
+                coverage_out.extend(batch_cov_out)
+                warnings.extend(batch_warnings)
+
             if progress_callback is not None:
                 progress_callback(processed_count, failed_count, total_pages)
+            batch_pages_out.clear()
+            batch_cov_out.clear()
+            batch_warnings.clear()
             gc.collect()
 
         return ExtractionResultDTO(

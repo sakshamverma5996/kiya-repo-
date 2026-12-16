@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -588,6 +588,7 @@ def test_redis_and_live_celery_worker_dispatch_execution_and_failure(
     worker_env["CELERY_BROKER_URL"] = REDIS_VERIFY_URL
     worker_env["CELERY_RESULT_BACKEND"] = CELERY_VERIFY_BACKEND_URL
     worker_env["EXECUTION_MODE"] = "celery"
+    worker_env["INGESTION_BATCH_PAGES"] = "25"
 
     backend_dir = Path(__file__).resolve().parent.parent
     worker_proc = subprocess.Popen(
@@ -663,6 +664,140 @@ def test_redis_and_live_celery_worker_dispatch_execution_and_failure(
             doc_body = client.get(f"/api/v1/documents/{doc_id}").json()
             assert doc_body["ingestion_status"] == "INDEXED"
             assert doc_body["page_count"] == 2
+
+            # 4b. Live Phase 2A verification: 60-page multi-batch PDF, duplicate delivery, and mid-batch resume
+            import pymupdf as fitz
+            from app.services.document.storage import LocalStorageBackend, build_safe_storage_key
+
+            large_pdf_doc = fitz.open()
+            for p_num in range(1, 61):
+                p = large_pdf_doc.new_page()
+                p.insert_text((72, 72), f"Live PG Multi-Batch Page {p_num}", fontsize=11)
+            large_pdf_bytes = large_pdf_doc.tobytes()
+            large_pdf_doc.close()
+
+            up_large = client.post(
+                "/api/v1/documents/upload",
+                data={"workspace_id": ws_id},
+                files=[("files", ("large_60p.pdf", large_pdf_bytes, "application/pdf"))],
+            )
+            assert up_large.status_code == 202
+            large_item = up_large.json()["documents"][0]
+            large_job_id = large_item["job_id"]
+            large_doc_id = large_item["document_id"]
+
+            large_deadline = time.monotonic() + 45.0
+            large_job_body: dict[str, object] = {}
+            while time.monotonic() < large_deadline:
+                ljr = client.get(f"/api/v1/jobs/{large_job_id}")
+                assert ljr.status_code == 200
+                large_job_body = ljr.json()
+                if large_job_body["status"] in {"COMPLETED", "PARTIAL_SUCCESS", "FAILED"}:
+                    break
+                time.sleep(0.5)
+
+            assert large_job_body["status"] == "COMPLETED"
+            assert large_job_body["total_units"] == 60
+            assert large_job_body["processed_units"] == 60
+
+            # Duplicate live Celery delivery must stay idempotent with zero duplicate rows
+            dup_res = celery_mod.ingest_document_task.delay(
+                large_doc_id, large_job_id, force_ocr=False
+            )
+            dup_res.get(timeout=20)
+            with get_sync_session_factory()() as session:
+                pg_pages = session.scalar(
+                    select(func.count()).select_from(Page).where(Page.document_id == UUID(large_doc_id))
+                )
+                pg_covs = session.scalar(
+                    select(func.count())
+                    .select_from(CoverageRecord)
+                    .where(CoverageRecord.document_id == UUID(large_doc_id))
+                )
+                assert pg_pages == 60
+                assert pg_covs == 60
+
+            # Seed partial 25/60 state simulating crash mid-batch and resume via live Celery worker
+            resume_doc_id = uuid4()
+            resume_job_id = uuid4()
+            live_storage = LocalStorageBackend(pg_live_env["storage_dir"])
+            resume_uri = live_storage.save_bytes(
+                build_safe_storage_key(ws_id, resume_doc_id, "pdf"),
+                large_pdf_bytes,
+                content_type="application/pdf",
+            )
+            with get_sync_session_factory()() as session:
+                session.add(
+                    Document(
+                        id=resume_doc_id,
+                        workspace_id=UUID(ws_id),
+                        filename="resume_60p_live.pdf",
+                        mime_type="application/pdf",
+                        file_extension="pdf",
+                        file_size_bytes=len(large_pdf_bytes),
+                        sha256_checksum=uuid4().hex + uuid4().hex,
+                        storage_uri=resume_uri,
+                        page_count=60,
+                        ingestion_status="PROCESSING",
+                    )
+                )
+                session.flush()
+                session.add(
+                    ProcessingJob(
+                        id=resume_job_id,
+                        workspace_id=UUID(ws_id),
+                        document_id=resume_doc_id,
+                        job_type="INGESTION",
+                        status="RUNNING",
+                        current_stage="PARSING",
+                        total_units=60,
+                        processed_units=25,
+                    )
+                )
+                for p_idx in range(1, 26):
+                    p_id = uuid4()
+                    session.add(
+                        Page(
+                            id=p_id,
+                            workspace_id=UUID(ws_id),
+                            document_id=resume_doc_id,
+                            page_number=p_idx,
+                            extraction_method="PYMUPDF",
+                            raw_text=f"Seeded prior batch page {p_idx}",
+                        )
+                    )
+                    session.flush()
+                    session.add(
+                        CoverageRecord(
+                            id=uuid4(),
+                            workspace_id=UUID(ws_id),
+                            document_id=resume_doc_id,
+                            page_id=p_id,
+                            page_number=p_idx,
+                            status="INDEXED",
+                            elements_extracted=1,
+                            evidence_extracted=0,
+                        )
+                    )
+                session.commit()
+
+            resume_res = celery_mod.ingest_document_task.delay(
+                str(resume_doc_id), str(resume_job_id), force_ocr=False
+            )
+            resume_res.get(timeout=45)
+            with get_sync_session_factory()() as session:
+                r_job = session.get(ProcessingJob, resume_job_id)
+                r_doc = session.get(Document, resume_doc_id)
+                r_pages = list(
+                    session.scalars(select(Page).where(Page.document_id == resume_doc_id)).all()
+                )
+                assert r_job is not None and r_job.status == "COMPLETED"
+                assert r_doc is not None and r_doc.ingestion_status == "INDEXED"
+                assert len(r_pages) == 60
+                assert any(
+                    p.page_number == 1 and p.raw_text == "Seeded prior batch page 1"
+                    for p in r_pages
+                )
 
         # 5. Task failure handling through Redis + live worker (missing storage object -> FAILED persisted)
         with get_sync_session_factory()() as session:

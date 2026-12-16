@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import os
+import random
 from typing import Any
 from uuid import UUID
 
 from app.services.document.storage import StorageBackend, get_storage_backend
-from app.workers.ingestion_runner import run_document_ingestion
+from app.workers.ingestion_runner import (
+    TransientIngestionError,
+    finalize_failed_job,
+    run_document_ingestion,
+)
 
 
 def _get_env_or_setting(name: str, default: str) -> str:
@@ -31,6 +36,36 @@ def get_execution_mode() -> str:
     return _get_env_or_setting("EXECUTION_MODE", "sync").strip().lower()
 
 
+def compute_retry_countdown(
+    retry_count: int,
+    *,
+    base_seconds: int | None = None,
+    max_seconds: int | None = None,
+    jitter: bool = True,
+) -> int:
+    """Compute bounded exponential backoff (in seconds) for Celery task retries."""
+    base = (
+        base_seconds
+        if base_seconds is not None
+        else int(_get_env_or_setting("CELERY_RETRY_BACKOFF_BASE_SECONDS", "5"))
+    )
+    cap = (
+        max_seconds
+        if max_seconds is not None
+        else int(_get_env_or_setting("CELERY_RETRY_BACKOFF_MAX_SECONDS", "120"))
+    )
+    raw = min(max(1, base) * (2 ** max(0, retry_count)), max(1, cap))
+    if jitter and raw > 1:
+        spread = max(1, raw // 4)
+        raw = min(max(1, cap), raw + random.randint(0, spread))
+    return int(raw)
+
+
+def _get_bool_setting(name: str, default: bool) -> bool:
+    raw = _get_env_or_setting(name, "true" if default else "false").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 def _create_celery_app() -> Any:
     try:
         from celery import Celery
@@ -41,6 +76,12 @@ def _create_celery_app() -> Any:
     result_backend = _get_env_or_setting(
         "CELERY_RESULT_BACKEND", "redis://redis:6379/1"
     )
+    soft_limit = int(_get_env_or_setting("CELERY_TASK_SOFT_TIME_LIMIT_SECONDS", "600"))
+    hard_limit = int(_get_env_or_setting("CELERY_TASK_TIME_LIMIT_SECONDS", "660"))
+    prefetch = int(_get_env_or_setting("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
+    acks_late = _get_bool_setting("CELERY_TASK_ACKS_LATE", True)
+    reject_on_lost = _get_bool_setting("CELERY_TASK_REJECT_ON_WORKER_LOST", True)
+
     app = Celery(
         "document_intelligence",
         broker=broker_url,
@@ -53,6 +94,11 @@ def _create_celery_app() -> Any:
         timezone="UTC",
         enable_utc=True,
         task_track_started=True,
+        task_acks_late=acks_late,
+        task_reject_on_worker_lost=reject_on_lost,
+        worker_prefetch_multiplier=max(1, prefetch),
+        task_soft_time_limit=max(1, soft_limit),
+        task_time_limit=max(soft_limit + 10, hard_limit),
     )
     return app
 
@@ -91,22 +137,70 @@ def _resolve_sync_session_factory() -> Any:
 
 
 if celery_app is not None:
+    _MAX_RETRIES = max(0, int(_get_env_or_setting("CELERY_TASK_MAX_RETRIES", "3")))
 
-    @celery_app.task(name="document_intelligence.ingest_document")
+    @celery_app.task(
+        bind=True,
+        name="document_intelligence.ingest_document",
+        max_retries=_MAX_RETRIES,
+    )
     def ingest_document_task(
+        self: Any,
         document_id: str,
         job_id: str,
         force_ocr: bool = False,
+        allow_reprocess: bool = False,
     ) -> None:
+        from celery.exceptions import MaxRetriesExceededError, SoftTimeLimitExceeded
+
         session_factory = _resolve_sync_session_factory()
         storage = get_storage_backend()
-        run_document_ingestion(
-            document_id=UUID(document_id),
-            job_id=UUID(job_id),
-            session_factory=session_factory,
-            storage=storage,
-            force_ocr=force_ocr,
+        retry_count = int(getattr(self.request, "retries", 0) or 0)
+        task_id = getattr(self.request, "id", None)
+        configured_max_retries = max(
+            0, int(_get_env_or_setting("CELERY_TASK_MAX_RETRIES", "3"))
         )
+
+        try:
+            run_document_ingestion(
+                document_id=UUID(document_id),
+                job_id=UUID(job_id),
+                session_factory=session_factory,
+                storage=storage,
+                force_ocr=force_ocr,
+                task_id=task_id,
+                retry_count=retry_count,
+                allow_reprocess=allow_reprocess,
+                raise_on_transient=True,
+            )
+        except (TransientIngestionError, SoftTimeLimitExceeded) as exc:
+            if retry_count >= configured_max_retries:
+                finalize_failed_job(
+                    document_id=UUID(document_id),
+                    job_id=UUID(job_id),
+                    session_factory=session_factory,
+                    error=exc,
+                    retry_count=retry_count,
+                    task_id=task_id,
+                )
+                raise
+            countdown = compute_retry_countdown(retry_count)
+            try:
+                raise self.retry(
+                    exc=exc,
+                    countdown=countdown,
+                    max_retries=configured_max_retries,
+                )
+            except MaxRetriesExceededError:
+                finalize_failed_job(
+                    document_id=UUID(document_id),
+                    job_id=UUID(job_id),
+                    session_factory=session_factory,
+                    error=exc,
+                    retry_count=retry_count,
+                    task_id=task_id,
+                )
+                raise
 
 else:
 
@@ -114,6 +208,7 @@ else:
         document_id: str,
         job_id: str,
         force_ocr: bool = False,
+        allow_reprocess: bool = False,
     ) -> None:
         raise RuntimeError(
             "Celery is not installed in the current environment"

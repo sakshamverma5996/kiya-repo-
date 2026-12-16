@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
+    CELERY_TASK_MAX_RETRIES: int = 3
+    CELERY_RETRY_BACKOFF_BASE_SECONDS: int = 5
+    CELERY_RETRY_BACKOFF_MAX_SECONDS: int = 120
+    CELERY_TASK_SOFT_TIME_LIMIT_SECONDS: int = 600
+    CELERY_TASK_TIME_LIMIT_SECONDS: int = 660
+    CELERY_WORKER_PREFETCH_MULTIPLIER: int = 1
+    CELERY_TASK_ACKS_LATE: bool = True
+    CELERY_TASK_REJECT_ON_WORKER_LOST: bool = True
 
     # Storage (local filesystem or MinIO S3-compatible)
     STORAGE_BACKEND: Literal["local", "minio"] = "local"

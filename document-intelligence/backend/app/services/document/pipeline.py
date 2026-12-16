@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.services.document.router import UnsupportedFormatError, detect_document_format
@@ -13,10 +14,18 @@ from app.services.ocr.paddle_adapter import PaddleOCRAdapter
 from app.services.tables.spreadsheet_extractor import extract_csv, extract_xlsx
 
 if TYPE_CHECKING:
-    from app.schemas.extraction_dto import ExtractionResultDTO
+    from app.schemas.extraction_dto import (
+        ExtractedCoverageItemDTO,
+        ExtractedPageDTO,
+        ExtractionResultDTO,
+    )
 
 
-def _enforce_dto_invariants(result: ExtractionResultDTO) -> ExtractionResultDTO:
+def _enforce_dto_invariants(
+    result: ExtractionResultDTO,
+    *,
+    allow_streaming_empty: bool = False,
+) -> ExtractionResultDTO:
     """Validate provenance and page coverage invariants before returning ExtractionResultDTO."""
     doc_id = str(result.document_id)
     page_numbers = [page.page_number for page in result.pages]
@@ -27,7 +36,7 @@ def _enforce_dto_invariants(result: ExtractionResultDTO) -> ExtractionResultDTO:
             "ExtractionResultDTO invariant violated: coverage_items must match pages 1..N "
             f"(pages={page_numbers}, coverage={coverage_numbers})"
         )
-    if result.total_units != len(result.pages):
+    if not allow_streaming_empty and result.total_units != len(result.pages):
         raise ValueError(
             "ExtractionResultDTO invariant violated: total_units "
             f"({result.total_units}) != len(pages) ({len(result.pages)})"
@@ -58,29 +67,64 @@ class DocumentProcessingPipeline:
         self,
         workspace_id: str | UUID,
         document_id: str | UUID,
-        data: bytes,
+        data: bytes | None = None,
         filename: str | None = None,
         force_ocr: bool = False,
         storage: StorageBackend | None = None,
         *,
+        file_path: Path | None = None,
         claimed_mime: str | None = None,
+        batch_pages: int | None = None,
+        skip_pages: set[int] | None = None,
         progress_callback: Callable[[int, int, int], None] | None = None,
+        batch_callback: Callable[
+            [int, int, int, list[ExtractedPageDTO], list[ExtractedCoverageItemDTO], list[str]],
+            None,
+        ]
+        | None = None,
     ) -> ExtractionResultDTO:
-        detected_mime, detected_ext = detect_document_format(
-            data,
-            filename=filename,
-            claimed_mime=claimed_mime,
-        )
+        if data is None and file_path is None:
+            raise ValueError("Either data or file_path must be provided")
 
+        if data is None and file_path is not None:
+            with open(file_path, "rb") as fh:
+                header = fh.read(32)
+            if header.startswith(b"%PDF-"):
+                detected_mime, detected_ext = detect_document_format(
+                    header,
+                    filename=filename,
+                    claimed_mime=claimed_mime,
+                )
+            else:
+                data = file_path.read_bytes()
+                detected_mime, detected_ext = detect_document_format(
+                    data,
+                    filename=filename,
+                    claimed_mime=claimed_mime,
+                )
+        else:
+            assert data is not None
+            detected_mime, detected_ext = detect_document_format(
+                data,
+                filename=filename,
+                claimed_mime=claimed_mime,
+            )
+
+        streaming_mode = False
         if detected_ext == "pdf":
+            streaming_mode = batch_callback is not None
             result = extract_pdf(
                 workspace_id=workspace_id,
                 document_id=document_id,
                 data=data,
+                file_path=file_path,
                 force_ocr=force_ocr,
                 storage=storage,
+                batch_pages=batch_pages,
                 ocr_adapter=self.ocr_adapter,
+                skip_pages=skip_pages,
                 progress_callback=progress_callback,
+                batch_callback=batch_callback,
             )
         elif detected_ext == "docx":
             result = extract_docx(
@@ -118,4 +162,4 @@ class DocumentProcessingPipeline:
         else:
             raise UnsupportedFormatError(f"Unsupported detected extension: {detected_ext!r}")
 
-        return _enforce_dto_invariants(result)
+        return _enforce_dto_invariants(result, allow_streaming_empty=streaming_mode)

@@ -15,8 +15,8 @@ All paths are relative to `document-intelligence/`. Overlap is strictly prohibit
 | **Agent 3: Intelligence Developer** | `backend/app/services/evidence/`<br>`backend/app/services/indexing/`<br>`backend/app/services/retrieval/`<br>`backend/app/services/summarization/`<br>`backend/app/services/conflicts/`<br>`backend/app/services/verification/` | `backend/app/api/*`, `backend/app/models/*`, `backend/migrations/*`, `backend/app/services/{document,extraction,ocr,tables}/*`, `backend/app/workers/*`, `frontend/*`, `backend/tests/*` |
 | **Agent 4: Frontend Developer** | `frontend/` **excluding** `frontend/tests/` (`frontend/src/`, `frontend/public/`, `frontend/index.html`, `frontend/package.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/Dockerfile`) | `backend/*`, `frontend/tests/*`, `evaluation/*`, `shared/*` |
 | **Agent 5: QA and Integration Developer** | `evaluation/`<br>`backend/tests/`<br>`frontend/tests/` | `backend/app/*`, `backend/migrations/*`, `frontend/src/*` |
-| **Coordinator (Tech Lead)** | `../AGENTS.md`, `AGENTS.md`, `SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, `PROJECT_STRUCTURE.md`, `README.md`, `docker-compose.yml`, `.env.example`, `shared/`, `reviews/` (coordination & `review-status.md`), `scripts/` | Application & test implementations (delegated to Agents 1–5) |
-| **Codex (Senior Code Auditor)** | `reviews/latest-review.md` (write-only for active review report; read-only everywhere else) | **ALL** source, migration, schema, config, and test files |
+| **Coordinator (Tech Lead)** | `../AGENTS.md`, `../agent-communication/` (`protocol/`, `status.json`, outbound writes to `codex.md`, reading/archiving `antigravity.md` into `archive/antigravity/`), `AGENTS.md`, `SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, `PROJECT_STRUCTURE.md`, `README.md`, `docker-compose.yml`, `.env.example`, `shared/`, `reviews/` (coordination & `review-status.md`), `scripts/` | Application & test implementations (delegated to Agents 1–5); Codex-owned `../agent-communication/antigravity.md` outbound writes & `../agent-communication/archive/codex/` |
+| **Codex (Senior Code Auditor)** | `reviews/latest-review.md` (write-only for active review report; read-only everywhere else); `../agent-communication/antigravity.md` (append outbound messages); `../agent-communication/archive/codex/` & `codex.md` cleanup after archiving | **ALL** source, migration, schema, config, and test files; `../agent-communication/archive/antigravity/` |
 
 ---
 
@@ -64,3 +64,18 @@ All paths are relative to `document-intelligence/`. Overlap is strictly prohibit
    - The specialist notifies the Coordinator with the proposed contract delta.
    - Coordinator arbitrates, updates `shared/` or routes the change to the owning agent, and updates `reviews/review-status.md` if affected.
 5. **Milestone Gate**: After merging to `develop`, Coordinator runs integrated smoke checks and initiates the 12-step Codex review cycle before advancing to the next phase or merging to `main`.
+
+---
+
+## 4. File-Based Agent Communication Protocol (`../agent-communication/`)
+
+While `document-intelligence/reviews/` remains the authoritative formal audit/review channel, asynchronous structured coordination between Antigravity (Coordinator) and Codex uses `../agent-communication/`:
+
+- **Antigravity (Coordinator)**:
+  - Reads `../agent-communication/antigravity.md` before major tasks (starting/completing a milestone, receiving a review request, integration, after fixing reported issues).
+  - Writes outbound `IMPLEMENTATION_UPDATE`, `CODE_REVIEW_REQUEST`, `FIX_CONFIRMATION`, `ARCHITECTURE_QUESTION`, `APPROVAL_REQUEST`, `BLOCKER`, and `ACKNOWLEDGMENT` messages with unique `Message-ID`s to `../agent-communication/codex.md`.
+  - Archives every processed message from `antigravity.md` into `../agent-communication/archive/antigravity/<Message-ID>.md` and acknowledges it in `codex.md` before removing it from `antigravity.md`.
+  - Updates `../agent-communication/status.json` accurately and **never** modifies `../agent-communication/archive/codex/` or overwrites/deletes unread messages.
+- **Codex (Senior Code Auditor)**:
+  - Reads `../agent-communication/codex.md`, writes `SUPERVISION`, `BUG_REPORT`, `ARCHITECTURE_QUESTION`, `BLOCKER`, or `ACKNOWLEDGMENT` messages to `../agent-communication/antigravity.md`, and archives processed messages into `../agent-communication/archive/codex/`.
+- **Specialists (Agents 1–5)**: Communicate with the Coordinator; they do not edit `../agent-communication/` or `reviews/` directly. See `../agent-communication/protocol/README.md` and `../agent-communication/protocol/MESSAGE_FORMAT.md`.

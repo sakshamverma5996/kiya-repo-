@@ -12,7 +12,7 @@
 This file defines the binding engineering rules, non-overlapping file ownership boundaries, Git workflow rules, and independent code review workflow for all specialist agents and the Coordinator.
 
 - **Coordinator / Technical Lead**: Owns architecture integration, shared contracts, review coordination, branch merges, and phase gating.
-- **Codex (Senior Code Auditor)**: Operates independently as Senior Code Auditor using `document-intelligence/reviews/` as the **sole** communication channel. Codex provides independent technical review — **not** final project authorization (which rests with the human project owner).
+- **Codex (Senior Code Auditor)**: Operates independently as Senior Code Auditor using `document-intelligence/reviews/` as the **sole** formal audit/review channel, paired with `agent-communication/` for asynchronous structured inbox messaging with the Coordinator. Codex provides independent technical review — **not** final project authorization (which rests with the human project owner).
 
 ---
 
@@ -27,7 +27,7 @@ All paths below are relative to `document-intelligence/`. No two agents may inde
 | **Agent 3 — Intelligence Developer** | `backend/app/services/evidence/`, `backend/app/services/indexing/`, `backend/app/services/retrieval/`, `backend/app/services/summarization/`, `backend/app/services/conflicts/`, `backend/app/services/verification/` | 14-field Evidence Ledger extraction, PostgreSQL FTS/BM25 + pgvector hybrid indexing, RRF + cross-encoder reranking, 3-level hierarchical summarization + coverage manifest, deterministic + LLM conflict detection, page-level claim verification |
 | **Agent 4 — Frontend Developer** | `frontend/` **excluding** `frontend/tests/` (specifically `frontend/src/`, `frontend/public/`, `frontend/index.html`, `frontend/package.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/Dockerfile`) | React + TypeScript UI for the 5 core views: Document Workspace, Processing Dashboard, Summary Explorer, Evidence-Based Q&A + exact-page PDF viewer, Conflict & Evaluation Explorer |
 | **Agent 5 — QA and Integration Developer** | `evaluation/`, `backend/tests/`, `frontend/tests/` | Unit/integration/E2E tests, regression suites for review findings, baseline chunk-and-summarize RAG vs. evidence-first evaluation harness, latency/throughput benchmarks |
-| **Coordinator (Tech Lead)** | `../AGENTS.md`, `AGENTS.md`, `SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, `PROJECT_STRUCTURE.md`, `README.md`, `docker-compose.yml`, `.env.example`, `shared/`, `reviews/` (coordination & `review-status.md`), `scripts/` | Architecture & contract governance, `shared/` schemas, merge approvals, conflict resolution, `reviews/review-status.md` tracking, milestone gating |
+| **Coordinator (Tech Lead)** | `../AGENTS.md`, `../agent-communication/` (`protocol/`, `status.json`, outbound writes to `codex.md`, reading/archiving `antigravity.md` into `archive/antigravity/` — excluding Codex-owned `antigravity.md` outbound writes & `archive/codex/`), `AGENTS.md`, `SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, `PROJECT_STRUCTURE.md`, `README.md`, `docker-compose.yml`, `.env.example`, `shared/`, `reviews/` (coordination & `review-status.md`), `scripts/` | Architecture & contract governance, `shared/` schemas, merge approvals, conflict resolution, `reviews/review-status.md` tracking, `agent-communication/` coordination, milestone gating |
 
 ### Ownership Enforcement Rules
 1. Never edit files outside your owned paths without Coordinator-logged coordination.
@@ -49,7 +49,12 @@ All paths below are relative to `document-intelligence/`. No two agents may inde
 
 ## 4. Shared Code Review Workflow (Codex Independent Audit)
 
-`document-intelligence/reviews/` is the **sole** communication channel between the engineering team and Codex (Senior Code Auditor).
+`document-intelligence/reviews/` is the **sole** formal code audit and review-status channel between the engineering team and Codex (Senior Code Auditor). Asynchronous structured coordination messages, acknowledgments, and archives between Antigravity (Coordinator) and Codex use `agent-communication/` at the repository root (`../agent-communication/`).
+
+### File-Based Agent Communication Protocol (`agent-communication/`)
+- **Inbox Ownership**: `agent-communication/antigravity.md` is Antigravity's inbox (written by Codex); `agent-communication/codex.md` is Codex's inbox (written by Antigravity).
+- **Mandatory Check & Lifecycle**: Antigravity must read `antigravity.md` before major tasks (before starting/after completing a milestone, after receiving a review request, before integration, and after fixing reported issues), acknowledge every processed message into `codex.md`, archive verbatim processed messages into `archive/antigravity/<Message-ID>.md`, remove acknowledged messages from `antigravity.md` only after archiving, and update `agent-communication/status.json`.
+- **Non-Destructive & Boundary Rules**: Use unique `Message-ID`s and canonical types (`SUPERVISION`, `IMPLEMENTATION_UPDATE`, `CODE_REVIEW_REQUEST`, `BUG_REPORT`, `FIX_CONFIRMATION`, `ARCHITECTURE_QUESTION`, `APPROVAL_REQUEST`, `BLOCKER`, `ACKNOWLEDGMENT`); never overwrite or delete unread messages; preserve all message history; never modify `archive/codex/`; never modify application source files as part of communication; and do not start Phase 1 before Phase 0 approval. See `agent-communication/protocol/README.md` and `agent-communication/protocol/MESSAGE_FORMAT.md`.
 
 ### Mandatory Pre-Milestone Check
 - Before starting any new milestone (Phases 1–5), every agent and the Coordinator **must** read `document-intelligence/reviews/review-status.md` and `document-intelligence/reviews/latest-review.md`.

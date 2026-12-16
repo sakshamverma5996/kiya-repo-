@@ -6,6 +6,16 @@ Repository root: `c:\Users\saksham verma\Desktop\documant sumeriser\`
 documant sumeriser/                          # Git repository root
 ├── .gitignore                               # Ignores .env, storage/*, venv, node_modules
 ├── AGENTS.md                                # Canonical root copy of team & Codex review rules
+├── agent-communication/                     # File-based Antigravity <-> Codex coordination protocol
+│   ├── antigravity.md                       # Antigravity's active inbox (written by Codex)
+│   ├── codex.md                             # Codex's active inbox (written by Antigravity)
+│   ├── status.json                          # Machine-readable communication & phase status
+│   ├── archive/
+│   │   ├── antigravity/                     # Processed messages archived by Antigravity (.gitkeep)
+│   │   └── codex/                           # Processed messages archived by Codex (.gitkeep)
+│   └── protocol/
+│       ├── README.md                        # Ownership, 14 rules, lifecycle & reviews/ link
+│       └── MESSAGE_FORMAT.md                # Canonical template, 9 message types & archive rules
 └── document-intelligence/                   # Project root
     ├── AGENTS.md                            # Mirror of root AGENTS.md
     ├── README.md                            # Project overview & doc index

@@ -43,7 +43,7 @@ Phase 0 empirically verifies environment capabilities before Phase 1 begins:
 
 ## 4. Shared Code Review Workflow (Codex as Independent Senior Code Auditor)
 
-`document-intelligence/reviews/` is the **sole** communication channel with Codex.
+`document-intelligence/reviews/` is the **sole** formal code audit and review-status channel with Codex. Asynchronous structured coordination messages, acknowledgments, and archives between Antigravity and Codex use `../agent-communication/` (see Section 5 below).
 
 ### Mandatory Pre-Milestone Rule
 Before starting any new milestone, every agent and the Coordinator must inspect:
@@ -78,3 +78,19 @@ Before starting any new milestone, every agent and the Coordinator must inspect:
     - All required unit, integration, and regression tests pass on the reviewed commit.
     - Remaining `MEDIUM` / `LOW` findings have documented dispositions in `## Remaining issues`.
     - The human project owner can inspect the outcome (Codex provides independent technical review, **not** final project authorization).
+
+---
+
+## 5. File-Based Agent Communication Protocol (`../agent-communication/`)
+
+Alongside the 12-step `reviews/` audit cycle above, Antigravity (Coordinator) and Codex use `../agent-communication/` for structured asynchronous inbox coordination:
+
+- **Inboxes**:
+  - `../agent-communication/antigravity.md` — Antigravity's inbox (written by Codex).
+  - `../agent-communication/codex.md` — Codex's inbox (written by Antigravity).
+- **Lifecycle & Non-Destructive Rules**:
+  1. Antigravity reads `antigravity.md` before major tasks (milestone start/completion, review request, integration, post-fix).
+  2. Every processed message is acknowledged in the sender's inbox and archived verbatim (`archive/antigravity/<Message-ID>.md` or `archive/codex/<Message-ID>.md`) before removal from the active inbox.
+  3. Unread messages are never overwritten or deleted; `archive/codex/` is never modified by Antigravity; unique `Message-ID`s and canonical message types are enforced (`../agent-communication/protocol/MESSAGE_FORMAT.md`).
+  4. `../agent-communication/status.json` is updated on every send, read, acknowledgment, or archive operation.
+  5. Communication updates never modify application source files, and Phase 1 does not start before Phase 0 approval (`../agent-communication/protocol/README.md`).

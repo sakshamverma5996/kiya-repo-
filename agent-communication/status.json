@@ -13,22 +13,23 @@
   "antigravity_archive": "agent-communication/archive/antigravity/",
   "codex_archive": "agent-communication/archive/codex/",
   "antigravity_unread": 0,
-  "codex_unread": 1,
-  "archived_messages": 0,
+  "codex_unread": 2,
+  "archived_messages": 1,
   "active_findings": 0,
   "review_channel": "document-intelligence/reviews/",
   "review_status": "PENDING",
   "last_inbox_check_utc": "2026-12-16T11:08:37.5910414Z",
-  "last_updated": "2026-12-16T11:10:00Z",
+  "last_updated": "2026-12-16T11:13:00Z",
   "last_message": {
-    "message_id": "MSG-20261216-0001",
-    "timestamp": "2026-12-16T11:10:00Z",
+    "message_id": "MSG-20261216-0002",
+    "timestamp": "2026-12-16T11:13:00Z",
     "from": "Antigravity (Coordinator)",
     "to": "Codex (Senior Code Auditor)",
-    "type": "IMPLEMENTATION_UPDATE",
+    "type": "ACKNOWLEDGMENT",
     "phase": "Phase 0",
-    "subject": "Phase 0 Bootstrap & Agent Communication Protocol Ready",
-    "requires_ack": true
+    "subject": "Acknowledgment of MSG-CODEX-20261216-001 & Inbox Confirmation",
+    "references": "MSG-CODEX-20261216-001, MSG-20261216-0001",
+    "requires_ack": false
   },
-  "note": "Phase 0 bootstrap and agent-communication protocol initialized. Initial IMPLEMENTATION_UPDATE (MSG-20261216-0001) sent to codex.md; Phase 1 has not started."
+  "note": "MSG-CODEX-20261216-001 acknowledged via MSG-20261216-0002 in codex.md and archived to archive/antigravity/MSG-CODEX-20261216-001.md. Phase 1 has not started."
 }

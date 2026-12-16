@@ -1,8 +1,10 @@
 # SYSTEM_DESIGN.md — Document Intelligence Platform Architecture
 
-**Version**: 1.0 (Phase 0 Baseline)
+**Version**: 1.1 (Phase 1 Vertical Slice + Phase 0 Baseline)
 **Project**: `document-intelligence` (PS3 Hackathon Proof of Concept)
 **Integrity Mode**: `demo` (strict factual provenance; no fabricated citations, metrics, or copied open-source core logic)
+
+> **Phase 1 vs. Phase 2 Scope Note (`F0-1`)**: In Phase 1, upload uses `EXECUTION_MODE=inprocess` (FastAPI `BackgroundTasks` running `app/workers/ingestion_runner.py`), while `app/workers/celery_app.py` is scaffolded for Phase 2 multi-worker scale batching. Phase 1 implements digital PDF (`PyMuPDF`), `XLSX` (`OpenPyXL`), `CSV`, `DOCX` (`python-docx`), and `TXT` extractors emitting `ExtractionResultDTO v1.0.0`, while `Docling` layout enrichment and live `PaddleOCR` execution belong to Phase 2 (missing OCR runtime in Phase 1 explicitly logs `FAILED` `coverage_records` rather than fabricating OCR).
 
 ---
 
@@ -60,10 +62,10 @@ The Document Intelligence Platform ingests heterogeneous, large-scale document c
 ### 3.1 Supported Formats & Tooling
 | Input Format | Primary Adapter(s) | Extracted Provenance |
 |---|---|---|
-| **Digital PDF** | PyMuPDF (`fitz`) + Docling | Page number (1-indexed), page width/height, bounding box `[x0, y0, x1, y1]`, layout block type (`heading`, `paragraph`, `table`, `list`, `caption`) |
-| **Scanned PDF** | PyMuPDF rasterizer + PaddleOCR | Rendered page image stored in storage backend, OCR text blocks, polygon/rect bounding boxes, OCR confidence score |
-| **Images (PNG/JPG/TIFF)** | PaddleOCR | Single-page logical document (`page_number = 1`), image dimensions, text line bounding boxes, OCR confidence |
-| **DOCX** | Docling + `python-docx` | Logical section/page markers, heading hierarchy, paragraph index, structured table rows/cells |
+| **Digital PDF** | PyMuPDF (`fitz`) (Phase 1) + Docling layout enrichment (Phase 2) | Page number (1-indexed), page width/height, bounding box `[x0, y0, x1, y1]`, layout block type (`heading`, `paragraph`, `table`, `table_cell`, `list`, `caption`) |
+| **Scanned PDF** | PyMuPDF rasterizer + PaddleOCR (Phase 2; explicit `FAILED` coverage if OCR runtime absent in Phase 1) | Rendered page image stored in storage backend, OCR text blocks, polygon/rect bounding boxes, OCR confidence score |
+| **Images (PNG/JPG/TIFF)** | PaddleOCR (Phase 2; explicit `FAILED` coverage if OCR runtime absent in Phase 1) | Single-page logical document (`page_number = 1`), image dimensions, text line bounding boxes, OCR confidence |
+| **DOCX** | `python-docx` (Phase 1) + Docling enrichment (Phase 2) | Logical section/page markers, heading hierarchy, paragraph index, structured table rows/cells |
 | **XLSX** | OpenPyXL (`read_only` / `data_only` aware) | `sheet_name`, `row_index`, `column_index`, `column_header`, `cell_range` (e.g., `Revenue!C14`), raw formula vs. evaluated value |
 | **CSV / TXT** | Python `csv` / streaming UTF-8 reader | Delimiter detection, line/row range, logical page grouping (e.g., 50 rows or 3,000 chars per logical page) |
 

@@ -2,7 +2,7 @@
 
 Repository root: `c:\Users\saksham verma\Desktop\documant sumeriser\`
 
-> **Phase 0 Disk Note**: In Phase 0, specialist application/test directories (`backend/app/...`, `backend/migrations/`, `backend/tests/`, `frontend/src/`, `frontend/tests/`, `evaluation/`, `scripts/`, `storage/`) contain `.gitkeep` scaffold placeholders only; their module files and sub-folders (`api/v1/`, `frontend/src/{components,pages,features,services,hooks,types}/`, `evaluation/{datasets,questions,ground_truth,baseline,metrics,reports}/`) are created during Phases 1–4 by their owning specialists.
+> **Phase 1 Status Note**: Phase 1 modules under `backend/app/{api,core,models,schemas,services/document,services/extraction,services/ocr,services/tables,workers}/`, `backend/migrations/`, and `backend/tests/` are implemented; `backend/app/services/{evidence,indexing,retrieval,summarization,conflicts,verification}/`, `frontend/src/`, `frontend/tests/`, and `evaluation/` remain `.gitkeep` scaffolds until Phases 2–4.
 
 ```
 documant sumeriser/                          # Git repository root
@@ -33,7 +33,7 @@ documant sumeriser/                          # Git repository root
     │
     ├── reviews/                             # Sole Codex communication channel (Coordinator + Codex)
     │   ├── README.md
-    │   ├── latest-review.md                 # Active review report (Status: PENDING in Phase 0)
+    │   ├── latest-review.md                 # Active Codex review report (currently Phase 0 REVIEW REJECTED; archived before overwrite)
     │   ├── review-status.md                 # Triage table, fixes, tests, remaining issues
     │   └── review-history/                  # Archived past reviews (never overwritten)
     │       └── .gitkeep
@@ -42,10 +42,12 @@ documant sumeriser/                          # Git repository root
     │   ├── README.md
     │   ├── schemas/                         # Canonical entity & envelope JSON Schemas
     │   │   ├── evidence_record.schema.json  # 14-field Evidence Record contract
+    │   │   ├── extraction_result.schema.json# Frozen ExtractionResultDTO v1.0.0 contract
     │   │   ├── entities.schema.json         # 14 core entities & canonical enums
     │   │   ├── error_response.schema.json   # Standard API error envelope
     │   │   └── job_status.schema.json       # Job status & stage state machine
-    │   └── api-contracts/                   # Request/Response JSON Schemas for all 11 endpoints
+    │   └── api-contracts/                   # Request/Response JSON Schemas for /api/v1/* endpoints
+    │       ├── health.schema.json
     │       ├── workspaces.schema.json
     │       ├── documents.schema.json
     │       ├── jobs.schema.json
@@ -63,8 +65,8 @@ documant sumeriser/                          # Git repository root
     │   │   ├── schemas/                     # [Agent 1] Pydantic v2 request/response DTOs
     │   │   ├── services/
     │   │   │   ├── document/                # [Agent 2] Format routing & storage adapter
-    │   │   │   ├── extraction/              # [Agent 2] PyMuPDF + Docling + DOCX/TXT extractors
-    │   │   │   ├── ocr/                     # [Agent 2] PaddleOCR scanned PDF & image OCR
+    │   │   │   ├── extraction/              # [Agent 2] PyMuPDF (Phase 1), DOCX/TXT extractors (+ Docling Phase 2)
+    │   │   │   ├── ocr/                     # [Agent 2] PaddleOCR adapter (Phase 2; explicit FAILED coverage if absent in Phase 1)
     │   │   │   ├── tables/                  # [Agent 2] OpenPyXL XLSX & CSV table extractors
     │   │   │   ├── evidence/                # [Agent 3] 14-field Evidence Ledger extractor
     │   │   │   ├── indexing/                # [Agent 3] Chunker, FTS tsvector & pgvector indexer
@@ -72,7 +74,7 @@ documant sumeriser/                          # Git repository root
     │   │   │   ├── summarization/           # [Agent 3] 3-level hierarchical summarizer + coverage
     │   │   │   ├── conflicts/               # [Agent 3] Deterministic + LLM conflict detector
     │   │   │   └── verification/            # [Agent 3] Page-level claim & citation verifier
-    │   │   └── workers/                     # [Agent 2] Celery app & async ingestion/job tasks
+    │   │   └── workers/                     # [Agent 2] Phase 1 ingestion_runner + Celery celery_app scaffold (Phase 2 scale)
     │   ├── migrations/                      # [Agent 1] Alembic environment & migrations
     │   └── tests/                           # [Agent 5] Backend unit, contract & integration tests
     │

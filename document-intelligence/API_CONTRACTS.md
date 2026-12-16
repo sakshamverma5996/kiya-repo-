@@ -48,7 +48,12 @@ All non-2xx responses MUST return the canonical error envelope (`shared/schemas/
 
 ---
 
-## 3. Initial 11 Endpoints
+## 3. Initial 11 Endpoints (+ Health & Controlled Page Asset Endpoints)
+
+### 3.0 `GET /api/v1/health` & `GET /api/v1/ready`
+Liveness and dependency readiness probes (`shared/api-contracts/health.schema.json`).
+- `GET /api/v1/health` (`200 OK`): `{ "status": "ok", "service": "document-intelligence-api", "version": str, "integrity_mode": str, "timestamp": iso8601 }`.
+- `GET /api/v1/ready` (`200 OK` or `503 Service Unavailable`): `{ "status": "ready" | "degraded", "checks": { "database": { "status": ..., "detail": ... }, "storage": { "status": ..., "detail": ... } }, "timestamp": iso8601 }`.
 
 ### 3.1 `POST /api/v1/workspaces`
 Create a document workspace.
@@ -65,7 +70,7 @@ Upload one or more heterogeneous documents (`pdf`, `docx`, `xlsx`, `csv`, `txt`,
   - `files` (`file[]`, required, 1–50 files per request, each `<= MAX_UPLOAD_FILE_MB`)
   - `force_ocr` (`boolean`, optional, default `false`)
   - `allow_duplicate` (`boolean`, optional, default `false`) — bypasses `409 CONFLICT` on duplicate SHA-256 checksum within the workspace
-- **Validation**: Verify magic bytes + extension match allowed set; compute SHA-256 checksum; persist raw file before queueing Celery ingestion job.
+- **Validation**: Verify magic bytes/container signature + extension match allowed set; compute SHA-256 checksum; persist raw file under UUID storage key before queueing ingestion (`EXECUTION_MODE=inprocess` FastAPI `BackgroundTasks` invoking `ingestion_runner` in Phase 1, or `EXECUTION_MODE=celery` worker queue in Phase 2+). Always returns `ingestion_status: "PENDING"` in `202 Accepted`; never pretends synchronous completion. If OCR runtime is unavailable in Phase 1, scanned pages are explicitly marked `FAILED` in `coverage_records` rather than silently dropped.
 - **Response (`202 Accepted`)**:
   ```json
   {
@@ -84,11 +89,14 @@ Upload one or more heterogeneous documents (`pdf`, `docx`, `xlsx`, `csv`, `txt`,
   }
   ```
 
-### 3.3 `GET /api/v1/documents/{id}`
+### 3.3 `GET /api/v1/documents/{id}` (& Controlled Asset Routes)
 Retrieve document metadata, ingestion status, and page-level summary list.
 - **Path Param**: `id` (`uuid`)
 - **Query Params**: `include_pages` (`bool`, default `true`), `page_offset` (`int >= 0`, default `0`), `page_limit` (`int 1..200`, default `50`)
-- **Response (`200 OK`)**: Document metadata + `pages[]` (`page_number`, `sheet_name`, `extraction_method`, `width`, `height`, `rendered_image_url`, `ocr_confidence`, `element_count`).
+- **Response (`200 OK`)**: Document metadata + `pages[]` (`page_id`, `page_number`, `sheet_name`, `extraction_method`, `width`, `height`, `rendered_image_url`, `ocr_confidence`, `element_count`). Raw storage paths are never returned; `rendered_image_url` resolves through the controlled API below.
+- **Controlled Asset Routes**:
+  - `GET /api/v1/documents/{id}/pages/{page_number}/image` (`200 OK`, `image/png`, or `404 NOT_FOUND`) — serves the rendered page PNG bytes from the configured `StorageBackend`.
+  - `GET /api/v1/documents/{id}/content` (`200 OK`, original MIME type, or `404 NOT_FOUND`) — streams/returns the original uploaded document bytes via `StorageBackend`.
 
 ### 3.4 `GET /api/v1/jobs/{id}`
 Poll asynchronous ingestion, summarization, conflict scan, or evaluation job progress.

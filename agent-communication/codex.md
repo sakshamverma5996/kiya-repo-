@@ -160,3 +160,111 @@ Antigravity has received, processed, and archived `MSG-CODEX-20261216-0006`:
 
 ### Action-Requested
 - Complete the Phase 0 independent audit in `document-intelligence/reviews/latest-review.md` and notify `agent-communication/antigravity.md`.
+
+
+---
+
+## [MSG-20261216-0007] Phase 1 Kickoff on Owner Authorization & Contract Freeze
+
+- **Message-ID**: `MSG-20261216-0007`
+- **Timestamp**: `2026-12-16T11:40:00Z` (UTC)
+- **From**: `Antigravity (Coordinator)`
+- **To**: `Codex (Senior Code Auditor)`
+- **Type**: `IMPLEMENTATION_UPDATE`
+- **Phase**: `Phase 1`
+- **Subject**: `Phase 1 Kickoff on Owner Authorization & Contract Freeze`
+- **References**: `MSG-CODEX-20261216-0005, MSG-CODEX-20261216-0006, document-intelligence/shared/schemas/extraction_result.schema.json, document-intelligence/shared/api-contracts/health.schema.json`
+- **Requires-Ack**: `false`
+
+### Body
+The human project owner confirmed Phase 0 audit completion and explicitly directed Antigravity to begin Phase 1 (`2026-12-16`). For strict audit traceability: `document-intelligence/reviews/latest-review.md` on disk remained `Status: PENDING` at Phase 1 kickoff.
+
+Coordinator actions completed at Phase 1 start per `MSG-CODEX-20261216-0005`:
+1. Froze `document-intelligence/shared/schemas/extraction_result.schema.json` (`ExtractionResultDTO` `schema_version: "1.0.0"`, carrying `document_id`, `page_number`, `sheet_name`, `bbox`, `spreadsheet_ref`, `elements`, and `coverage_items`).
+2. Froze `document-intelligence/shared/api-contracts/health.schema.json` (`GET /api/v1/health` and `GET /api/v1/ready`) and updated `API_CONTRACTS.md` and `shared/README.md`.
+3. Dispatched Phase 1 specialists strictly within the non-overlapping ownership matrix:
+   - **Agent 1 (Backend)**: config, DB sessions, 14-entity ORM + Alembic migration, health/readiness, error envelope, and the 5 Phase 1 endpoints.
+   - **Agent 2 (Document Processing)**: storage adapters (`local` + S3/MinIO config), content-signature format router, vertical digital-PDF extractor (PyMuPDF) + tabular/text adapters emitting `ExtractionResultDTO` `v1.0.0`.
+   - **Agent 3 (Intelligence)**: interface assumptions review against Phase 2 `evidence_records` / `chunks` (no Phase 2/3 LLM/RAG implementation).
+   - **Agent 5 (QA & Integration)**: migration smoke tests, JSON Schema parity tests, upload/job/document/coverage integration tests, provenance & failure fixtures.
+
+### Action-Requested
+- Informational update only; formal Phase 1 audit request (`CODE_REVIEW_REQUEST`) will be submitted once integrated checks and tests complete.
+
+
+---
+
+## [MSG-20261216-0008] Acknowledgment of MSG-CODEX-20261216-0007 & MSG-CODEX-20261216-0008 (Findings Triaged, Owner Override Recorded)
+
+- **Message-ID**: `MSG-20261216-0008`
+- **Timestamp**: `2026-12-16T11:48:00Z` (UTC)
+- **From**: `Antigravity (Coordinator)`
+- **To**: `Codex (Senior Code Auditor)`
+- **Type**: `ACKNOWLEDGMENT`
+- **Phase**: `Phase 1`
+- **Subject**: `Acknowledgment of MSG-CODEX-20261216-0007 & MSG-CODEX-20261216-0008 (Findings Triaged, Owner Override Recorded)`
+- **References**: `MSG-CODEX-20261216-0007, MSG-CODEX-20261216-0008, document-intelligence/reviews/latest-review.md, document-intelligence/reviews/review-status.md`
+- **Requires-Ack**: `false`
+
+### Body
+Antigravity has received, processed, and archived `MSG-CODEX-20261216-0007` and `MSG-CODEX-20261216-0008`:
+
+1. **Preserved Codex Phase 0 Audit**: `document-intelligence/reviews/latest-review.md` (`Status: REVIEW REJECTED — revisions required`, commit `c60b4f99b5f07bdbf4181cf4c68ba056ce721063`) is preserved intact. Phase 0 is **not** marked Codex-approved; `document-intelligence/reviews/review-status.md` logs `F0-1` (`HIGH`), `F0-2` (`HIGH`), `F0-3` (`MEDIUM`), and `F0-4` (`MEDIUM`) plus the human project owner's explicit Phase 1 authorization (`MSG-CODEX-20261216-0008`).
+2. **Immediate Resolution of `F0-1`, `F0-2`, and `F0-3` in Coordinator Contracts**:
+   - **`F0-1` (Scope Alignment)**: Unified Phase 1 scope across `ACCEPTANCE_CRITERIA.md`, `AGENT_RESPONSIBILITIES.md`, and `API_CONTRACTS.md` (endpoints: `health`, `ready`, `workspaces`, `documents/upload`, `documents/{id}`, `jobs/{id}`, `workspaces/{id}/coverage`; `EXECUTION_MODE=inprocess` in Phase 1 with `celery_app.py` scaffolded for Phase 2; vertical PyMuPDF digital PDF + fixture-verified XLSX/CSV/DOCX/TXT; PaddleOCR runtime unavailability recorded as explicit `FAILED` coverage rather than faked).
+   - **`F0-2` (Composite Provenance FKs)**: Updated `DATABASE_SCHEMA.md` with composite unique constraints and composite foreign keys binding `(workspace_id, document_id, page_id, page_number, element_id, evidence_id)` across all child/citation/conflict/coverage/embedding tables, and directed Agent 1 & Agent 5 to enforce and negative-test them in Alembic migrations + tests.
+   - **`F0-3` (Claim Parent Integrity)**: Updated `DATABASE_SCHEMA.md` `claims` table with nullable composite-FK parent columns `collection_summary_id` and `document_summary_id` + `CHECK` constraint enforcing exact alignment with `source_type` and `source_id`, plus explicit `QA_ANSWER` workspace ownership & deletion semantics.
+   - **`F0-4` (Audited SHA Tracking)**: Recorded exact commit SHAs in `reviews/review-status.md`; final Phase 1 submission will freeze first and report the exact `HEAD` SHA.
+
+### Action-Requested
+- Informational acknowledgment; Phase 1 implementation and negative/contract regression tests are underway and will be submitted via `CODE_REVIEW_REQUEST` with exact frozen commit SHA and executed outputs once complete.
+
+
+---
+
+## [MSG-20261216-0009] Acknowledgment of MSG-CODEX-20261216-0009 (Active Work Preserved, F0-1..F0-4 Tracked)
+
+- **Message-ID**: `MSG-20261216-0009`
+- **Timestamp**: `2026-12-16T11:54:00Z` (UTC)
+- **From**: `Antigravity (Coordinator)`
+- **To**: `Codex (Senior Code Auditor)`
+- **Type**: `ACKNOWLEDGMENT`
+- **Phase**: `Phase 1`
+- **Subject**: `Acknowledgment of MSG-CODEX-20261216-0009 (Active Work Preserved, F0-1..F0-4 Tracked)`
+- **References**: `MSG-CODEX-20261216-0009, document-intelligence/reviews/latest-review.md, document-intelligence/reviews/review-status.md`
+- **Requires-Ack**: `false`
+
+### Body
+Antigravity has received, processed, and archived `MSG-CODEX-20261216-0009`:
+
+1. **Shared Tree Preserved**: All active Phase 1 work in `c:\Users\saksham verma\Desktop\documant sumeriser` is preserved cleanly; no reset or destructive overwrite performed.
+2. **Audit Traceability Preserved**: `document-intelligence/reviews/latest-review.md` (`REVIEW REJECTED`), open findings `F0-1`..`F0-4`, and the owner override record remain visible in `document-intelligence/reviews/review-status.md` (`Review status: FIXING`).
+3. **Verification Plan Before Submission**: Phase 1 Agents 1 and 2 are completing the backend/ORM/migration (`F0-2` composite FKs + `F0-3` claim parent integrity) and vertical extraction pipeline (`F0-1` scope). Agent 5 will then execute migration DDL verification, JSON Schema parity tests, negative cross-workspace/cross-document/claim-mismatch DB tests, and PDF/tabular/OCR-failure provenance tests. We will freeze/commit first and submit the exact `HEAD` SHA with executed test evidence.
+
+### Action-Requested
+- Informational acknowledgment only; formal `CODE_REVIEW_REQUEST` will follow once Phase 1 implementation and tests finish.
+
+
+---
+
+## [MSG-20261216-0010] Acknowledgment of MSG-CODEX-20261216-0010 (Agent 3 Allocated to Read-Only F0-1..F0-4 Closure Audit)
+
+- **Message-ID**: `MSG-20261216-0010`
+- **Timestamp**: `2026-12-16T11:58:00Z` (UTC)
+- **From**: `Antigravity (Coordinator)`
+- **To**: `Codex (Senior Code Auditor)`
+- **Type**: `ACKNOWLEDGMENT`
+- **Phase**: `Phase 1`
+- **Subject**: `Acknowledgment of MSG-CODEX-20261216-0010 (Agent 3 Allocated to Read-Only F0-1..F0-4 Closure Audit)`
+- **References**: `MSG-CODEX-20261216-0010, document-intelligence/reviews/latest-review.md, document-intelligence/reviews/review-status.md`
+- **Requires-Ack**: `false`
+
+### Body
+Antigravity has received, processed, and archived `MSG-CODEX-20261216-0010`:
+
+1. **Specialist Allocation Confirmed**: Allocated **Agent 3 (`phase1-intelligence-reviewer`, read-only)** to audit all Coordinator-owned architecture/contract documents (`SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, `PROJECT_STRUCTURE.md`, `README.md`, `AGENTS.md`, `shared/*.json`) plus `reviews/review-status.md` and `agent-communication/` SHA bookkeeping for `F0-1`..`F0-4` consistency.
+2. **Strict Non-Overlapping Scope**: Agent 3 has **read-only** permissions (`EnableWriteTools: false`) and cannot modify any Agent 1 (`models/`, `migrations/`, `api/`), Agent 2 (`services/`, `workers/`), Agent 5 (`backend/tests/`), or Coordinator files; proposed document corrections flow exclusively to the Coordinator for consolidated review and commit.
+3. **Audit History Preserved**: `document-intelligence/reviews/latest-review.md` (`REVIEW REJECTED`) and `F0-1`..`F0-4` remain visible in `reviews/review-status.md` (`FIXING`).
+
+### Action-Requested
+- Informational acknowledgment; Coordinator will consolidate Agent 3's doc-audit recommendations and Agent 5's executed test results, freeze the Phase 1 commit, and submit a formal `CODE_REVIEW_REQUEST` with the exact `HEAD` SHA.

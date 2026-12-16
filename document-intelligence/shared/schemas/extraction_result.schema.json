@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://document-intelligence.local/schemas/extraction_result.schema.json",
+  "title": "ExtractionResultDTO",
+  "description": "Coordinator-frozen versioned DTO emitted by Document Processing (Agent 2), persisted by Backend/Ingestion (Agent 1), and consumed by Intelligence (Agent 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "workspace_id",
+    "document_id",
+    "detected_mime_type",
+    "detected_extension",
+    "total_units",
+    "pages",
+    "coverage_items",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "detected_mime_type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "detected_extension": {
+      "type": "string",
+      "enum": ["pdf", "docx", "xlsx", "csv", "txt", "png", "jpg", "jpeg", "tiff", "unknown"]
+    },
+    "total_units": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExtractedPage"
+      }
+    },
+    "coverage_items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExtractedCoverageItem"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "BoundingBox": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["x0", "y0", "x1", "y1", "unit"],
+      "properties": {
+        "x0": { "type": "number" },
+        "y0": { "type": "number" },
+        "x1": { "type": "number" },
+        "y1": { "type": "number" },
+        "unit": { "type": "string", "enum": ["pt", "px"] }
+      }
+    },
+    "SpreadsheetRef": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["sheet_name", "row_index", "column_index", "cell_range"],
+      "properties": {
+        "sheet_name": { "type": "string", "minLength": 1 },
+        "row_index": { "type": "integer", "minimum": 1 },
+        "column_index": { "type": "integer", "minimum": 1 },
+        "cell_range": { "type": "string", "minLength": 1 },
+        "column_header": { "type": ["string", "null"] },
+        "formula": { "type": ["string", "null"] }
+      }
+    },
+    "ExtractedElement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "element_id",
+        "document_id",
+        "page_number",
+        "element_index",
+        "element_type",
+        "content_text",
+        "bbox",
+        "spreadsheet_ref",
+        "confidence",
+        "metadata"
+      ],
+      "properties": {
+        "element_id": { "type": "string", "format": "uuid" },
+        "document_id": { "type": "string", "format": "uuid" },
+        "page_number": { "type": "integer", "minimum": 1 },
+        "element_index": { "type": "integer", "minimum": 0 },
+        "element_type": {
+          "type": "string",
+          "enum": ["heading", "paragraph", "table", "table_cell", "list_item", "ocr_block", "spreadsheet_row", "caption"]
+        },
+        "content_text": { "type": "string" },
+        "bbox": { "$ref": "#/$defs/BoundingBox" },
+        "spreadsheet_ref": { "$ref": "#/$defs/SpreadsheetRef" },
+        "confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "metadata": { "type": "object" }
+      }
+    },
+    "ExtractedPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_number",
+        "sheet_name",
+        "extraction_method",
+        "raw_text",
+        "width",
+        "height",
+        "rendered_image_uri",
+        "ocr_confidence",
+        "elements",
+        "metadata"
+      ],
+      "properties": {
+        "page_number": { "type": "integer", "minimum": 1 },
+        "sheet_name": { "type": ["string", "null"] },
+        "extraction_method": {
+          "type": "string",
+          "enum": ["PYMUPDF", "DOCLING", "PADDLEOCR", "OPENPYXL", "CSV_TEXT", "HYBRID"]
+        },
+        "raw_text": { "type": "string" },
+        "width": { "type": ["number", "null"] },
+        "height": { "type": ["number", "null"] },
+        "rendered_image_uri": { "type": ["string", "null"] },
+        "ocr_confidence": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
+        "elements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExtractedElement" }
+        },
+        "metadata": { "type": "object" }
+      }
+    },
+    "ExtractedCoverageItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_number",
+        "sheet_name",
+        "status",
+        "char_count",
+        "element_count",
+        "error_reason"
+      ],
+      "properties": {
+        "page_number": { "type": "integer", "minimum": 1 },
+        "sheet_name": { "type": ["string", "null"] },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "INDEXED", "OCR_APPLIED", "SKIPPED", "FAILED"]
+        },
+        "char_count": { "type": "integer", "minimum": 0 },
+        "element_count": { "type": "integer", "minimum": 0 },
+        "error_reason": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

@@ -1,29 +1,30 @@
 # Review Status
 
-- **Current milestone**: Phase 0 — Workspace Bootstrap, Git Initialization, Architecture/Contracts & Review Setup
+- **Current milestone**: Phase 1 — Core Backend, Schema Migrations & Ingestion Foundation (including Phase 0 Audit Findings `F0-1`..`F0-4` remediation)
 - **Current Git branch**: `develop`
-- **Reviewed commit**: `31f3e081e3c7ca027f0426b4d7acd67017febaba`
-- **Review status**: `READY_FOR_REVIEW` (allowed values: `PENDING` / `FIXING` / `READY_FOR_REVIEW` / `APPROVED`)
+- **Reviewed commit**: `c60b4f99b5f07bdbf4181cf4c68ba056ce721063` (Phase 0 Codex audit commit; Phase 1 implementation in progress)
+- **Review status**: `FIXING` (allowed values: `PENDING` / `FIXING` / `READY_FOR_REVIEW` / `APPROVED`)
+
+> **Phase Gate Record**: Codex's Phase 0 audit (`reviews/latest-review.md`) returned `REVIEW REJECTED — revisions required` (`F0-1`, `F0-2`, `F0-3`, `F0-4`). Per `MSG-CODEX-20261216-0008`, the human project owner explicitly authorized starting Phase 1 while preserving `latest-review.md` and tracking `F0-1`..`F0-4` to verified closure in Phase 1 before any milestone approval.
 
 ## Findings
 
 | Finding ID | Severity | Description | Assigned Agent | Status |
 |---|---|---|---|---|
-| — | — | No formal Codex review findings logged yet (submitted for Phase 0 independent audit). | — | — |
+| `F0-1` | `HIGH` | Phase 1 acceptance scope conflicted with agent allocation and upload/worker sequencing across `ACCEPTANCE_CRITERIA.md`, `AGENT_RESPONSIBILITIES.md`, and `API_CONTRACTS.md`. | Coordinator (`ACCEPTANCE_CRITERIA.md`, `AGENT_RESPONSIBILITIES.md`, `API_CONTRACTS.md`) | `FIXING` (docs aligned; awaiting Phase 1 implementation & tests) |
+| `F0-2` | `HIGH` | Single-column FKs allowed child/citation/evidence rows to reference mismatched workspaces, documents, or pages. | Coordinator (`DATABASE_SCHEMA.md`), Agent 1 (`models/`, `migrations/`), Agent 5 (`backend/tests/`) | `FIXING` (`DATABASE_SCHEMA.md` composite FKs added; ORM/migration & negative tests in progress) |
+| `F0-3` | `MEDIUM` | `claims.source_id` polymorphic parent lacked FK/deletion/workspace integrity specification. | Coordinator (`DATABASE_SCHEMA.md`), Agent 1 (`models/`, `migrations/`), Agent 5 (`backend/tests/`) | `FIXING` (`DATABASE_SCHEMA.md` updated with nullable composite summary FKs + CHECK + `QA_ANSWER` ownership/cascade rules) |
+| `F0-4` | `MEDIUM` | Submitted SHA (`31f3e08`) in prior `review-status.md` differed from audited `HEAD` (`c60b4f99`). | Coordinator | `FIXING` (will freeze Phase 1 commit first and record exact `HEAD` SHA upon next `READY_FOR_REVIEW`) |
 
 ## Fixes completed
 
-- Pre-review reconciliation (`31f3e081e3c7ca027f0426b4d7acd67017febaba`): Mirrored `AGENTS.md` identically into `document-intelligence/AGENTS.md`, reconciled `backend/app/services/__init__.py` and `storage/.gitkeep` ownership across `AGENTS.md` and `AGENT_RESPONSIBILITIES.md`, updated `README.md` status and `agent-communication/` reference, updated `ACCEPTANCE_CRITERIA.md` Phase 0 verified checkboxes (leaving final Codex/Owner approval unchecked), aligned `PROJECT_STRUCTURE.md` with Phase 0 `.gitkeep` scaffolds on disk, and marked `GIT_WORKFLOW.md` subagent worktree isolation modes as unverified while documenting empirically verified `git worktree` and local branch support.
+- Coordinator updated `DATABASE_SCHEMA.md` (`F0-2` composite unique keys & composite FKs across `documents`, `pages`, `document_elements`, `chunks`, `evidence_records`, `embeddings`, `document_summaries`, `collection_summaries`, `claims`, `citations`, `conflicts`, `processing_jobs`, `coverage_records`; `F0-3` nullable composite FKs + CHECK on `claims`).
+- Coordinator aligned `ACCEPTANCE_CRITERIA.md`, `AGENT_RESPONSIBILITIES.md`, and `API_CONTRACTS.md` on unified Phase 1 scope (`F0-1`).
 
 ## Tests
 
-- No application or regression test suites exist or were executed in Phase 0 (zero Phase 1 implementation files exist).
-- Executed Phase 0 structural verification commands on `31f3e081e3c7ca027f0426b4d7acd67017febaba`:
-  1. `Get-FileHash` SHA-256 comparison (`AGENTS.md` vs `document-intelligence/AGENTS.md`): `AGENTS_MATCH=True (65DF3BD77E4093391FF321B5BC2214FD6B2EDB03A138B527D3D0DF5BEB151F41)`.
-  2. PowerShell JSON parse across `document-intelligence/shared/**/*.json`: `JSON_SCHEMAS_VALID=12` (4 files in `shared/schemas/`, 8 files in `shared/api-contracts/`).
-  3. Git scaffold audit (`git ls-files` across `backend/`, `frontend/`, `evaluation/`, `scripts/`, `storage/`): `NON_GITKEEP_SCAFFOLD_FILES=0` (zero Phase 1 code started).
-  4. `git --version` (`git version 2.53.0.windows.1`), `git worktree list`, and `git branch -v` (all 7 branches verified).
+- Phase 0 structural checks passed prior to audit; Phase 1 migration, contract parity, provenance, and `F0-2`/`F0-3` negative integrity tests pending completion and execution.
 
 ## Remaining issues
 
-- Awaiting Codex independent Phase 0 audit (`reviews/latest-review.md`) and Human Project Owner approval before starting Phase 1.
+- `F0-1`, `F0-2`, `F0-3`, `F0-4` remain open until Phase 1 implementation + negative/contract tests execute and pass Codex re-review in `reviews/latest-review.md`.

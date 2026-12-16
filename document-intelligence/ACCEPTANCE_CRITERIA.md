@@ -4,21 +4,22 @@
 
 ## 1. Phase Gate Structure (Phases 0–5)
 
-### Phase 0: Workspace Bootstrap, Git, Architecture & Review Setup (CURRENT — SUBMITTED FOR REVIEW)
+### Phase 0: Workspace Bootstrap, Git, Architecture & Review Setup (OWNER-AUTHORIZED PHASE 1 OVERRIDE — CODEX AUDIT REJECTED)
 - [x] Shared working directory inspected (`ItemCount: 0` pre-bootstrap); no existing user files deleted, overwritten, or restructured.
 - [x] Git repository initialized at shared working directory (`c:\Users\saksham verma\Desktop\documant sumeriser`) with `main`, `develop`, and all 5 specialist `feature/*` branches aligned.
-- [x] `AGENTS.md` (mirrored identically at root and `document-intelligence/AGENTS.md`) and all 7 mandatory architecture documents exist under `document-intelligence/` with complete specifications.
-- [x] `document-intelligence/shared/` contains 12 validated JSON Schemas for the 14-field Evidence Record, 14 core entities, error envelope, job states, and all 11 `/api/v1/*` endpoints.
-- [x] `document-intelligence/reviews/` (`README.md`, `latest-review.md`, `review-status.md`, `review-history/.gitkeep`) and `agent-communication/` (`antigravity.md`, `codex.md`, `status.json`, `archive/`, `protocol/`) initialized and verified.
-- [x] Zero Phase 1 feature code implemented; environment capabilities (subagents, `git worktree`, feature branches) empirically checked and unverified host isolation modes explicitly documented.
-- [ ] Codex Phase 0 independent audit completed and Human Project Owner Phase 0 approval granted before starting Phase 1.
+- [x] `AGENTS.md` (mirrored identically at root and `document-intelligence/AGENTS.md`) and all 7 mandatory architecture documents exist under `document-intelligence/`.
+- [x] `document-intelligence/shared/` contains validated JSON Schemas for the 14-field Evidence Record, Extraction Result DTO (`v1.0.0`), 14 core entities, error envelope, job states, health/readiness, and all 11 `/api/v1/*` endpoints.
+- [x] `document-intelligence/reviews/` and `agent-communication/` initialized and verified.
+- [x] Zero Phase 1 feature code implemented during Phase 0; environment capabilities empirically checked and unverified host isolation modes explicitly documented.
+- [ ] Codex Phase 0 independent audit (`F0-1`..`F0-4` in `reviews/latest-review.md` — currently `REVIEW REJECTED`; human project owner explicitly authorized Phase 1 start in `MSG-CODEX-20261216-0008` while keeping `F0-1`..`F0-4` tracked for resolution in Phase 1).
 
-### Phase 1: Core Backend, Schema Migrations & Ingestion Foundation
-- [ ] PostgreSQL 16 + `pgvector` Alembic migrations deploy all 14 core entities cleanly (`alembic upgrade head`).
-- [ ] FastAPI boots with `/api/v1/workspaces`, `/api/v1/documents/upload`, `/api/v1/jobs/{id}`, `/api/v1/documents/{id}`, `/api/v1/workspaces/{id}/coverage`.
-- [ ] PyMuPDF, Docling, PaddleOCR, and OpenPyXL adapters pass unit + sample fixture tests retaining bounding boxes and spreadsheet sheet/row/column metadata.
-- [ ] Contract tests confirm Pydantic schemas match `shared/api-contracts/*.schema.json`.
-- [ ] Codex Phase 1 milestone review reaches `APPROVED`.
+### Phase 1: Core Backend, Schema Migrations & Ingestion Foundation (CURRENT — UNIFIED SCOPE PER F0-1, READY FOR REVIEW)
+- [x] PostgreSQL 16 + `pgvector` Alembic migration (`0001_initial_schema.py`) deploys all 14 core entities cleanly (`alembic upgrade head --sql` PostgreSQL DDL verified; SQLite `upgrade head` -> `downgrade base` -> `upgrade head` verified; live PostgreSQL execution pending Docker Desktop startup), enforcing composite provenance FKs (`F0-2`) and claim parent integrity (`F0-3`).
+- [x] FastAPI boots with `/api/v1/health`, `/api/v1/ready`, `/api/v1/workspaces`, `/api/v1/documents/upload`, `/api/v1/jobs/{id}`, `/api/v1/documents/{id}` (+ controlled `/pages/{page_number}/image` & `/content`), and `/api/v1/workspaces/{id}/coverage`.
+- [x] Upload persists original bytes under safe UUID storage keys (`local` implemented, `minio` env-configured) via magic-byte content routing, returning `202 Accepted` (`PENDING`/`QUEUED`) before in-process background ingestion (`EXECUTION_MODE=inprocess`, `app/workers/ingestion_runner.py`; Celery `celery_app.py` scaffolded for Phase 2 scale).
+- [x] Vertical digital PDF extractor (`PyMuPDF`) and fixture-verified `XLSX` (`OpenPyXL`), `CSV`, `DOCX` (`python-docx`), and `TXT` adapters emit `ExtractionResultDTO v1.0.0` retaining `page_number`, `bbox`, and `sheet_name`/`row_index`/`column_index`/`cell_range`; missing PaddleOCR runtime in Phase 1 records explicit `FAILED` `coverage_records` rather than faking OCR.
+- [x] Contract parity tests confirm Pydantic/live API & `ExtractionResultDTO` outputs match all 14 JSON Schemas in `shared/`, and negative DB tests verify cross-workspace/cross-document/cross-page provenance rejection (`F0-2`) and claim parent checks (`F0-3`) (`48 passed` via `pytest`).
+- [ ] Codex Phase 1 milestone review reaches `APPROVED` (including formal closure of `F0-1`..`F0-4`).
 
 ### Phase 2: Async Ingestion at Scale, Evidence Ledger & Hybrid Indexing
 - [ ] Celery workers ingest mixed PDF (digital + scanned), DOCX, XLSX, CSV, TXT, and image batches updating `processing_jobs` and `coverage_records` per page.

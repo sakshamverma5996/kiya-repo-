@@ -22,17 +22,17 @@ All paths are relative to `document-intelligence/`. Overlap is strictly prohibit
 
 ## 2. Specialist Scope & Phase-by-Phase Task Allocation
 
-> **Note**: Phase 0 is strictly bootstrap, contracts, and review setup. Phases 1–5 are NOT started until Phase 0 is reviewed and approved.
+> **Note**: Phase 0 was audited by Codex (`REVIEW REJECTED` with `F0-1`..`F0-4` in `reviews/latest-review.md`); the human project owner explicitly authorized starting Phase 1 (`MSG-CODEX-20261216-0008`) while keeping `F0-1`..`F0-4` tracked to closure. Phases 2–5 remain gated on Codex milestone approvals.
 
 ### Agent 1 — Backend Developer (`feature/backend`)
-- **Phase 1**: FastAPI skeleton (`main.py`), `core/` config (env-based Gemini/DB/Redis/storage settings, logging, error envelope middleware), SQLAlchemy 2.0 ORM models for all 14 core entities, Alembic migrations (`0001`, `0002`), Pydantic v2 schemas matching `shared/api-contracts/`, and stubbed/wired `workspaces`, `documents`, `jobs`, `coverage` endpoints.
+- **Phase 1**: FastAPI skeleton (`main.py`), `core/` config (env-based DB/Redis/storage/execution settings, logging, error envelope middleware), SQLAlchemy 2.0 ORM models for all 14 core entities with `F0-2` composite provenance FKs & `F0-3` claim parent integrity, unified Alembic migration (`0001_initial_schema.py`), Pydantic v2 schemas matching `shared/`, and wired `/api/v1/health`, `/api/v1/ready`, `/api/v1/workspaces`, `/api/v1/documents/upload`, `/api/v1/documents/{id}` (+ controlled `/pages/{page_number}/image` & `/content`), `/api/v1/jobs/{id}`, and `/api/v1/workspaces/{id}/coverage` endpoints.
 - **Phase 2–3**: Wire `summaries`, `questions/ask`, `citations`, `conflicts`, `evaluations` endpoints to Agent 2 & Agent 3 service interfaces; add page image serving endpoint/signed URL helper for the PDF viewer.
 - **Phase 4–5**: Performance tuning (DB pooling, query projection, async streaming/timeouts) and Codex review fixes in owned backend files.
 
 ### Agent 2 — Document Processing Developer (`feature/document-processing`)
-- **Phase 1**: Format router (`document/`), storage abstraction (`local` + MinIO S3-compatible), digital PDF extractor via PyMuPDF + Docling (`extraction/`), scanned PDF & image OCR via PaddleOCR (`ocr/`), XLSX/CSV/TXT parsers via OpenPyXL/CSV preserving `sheet_name`, `row_index`, `column_index`, `cell_range` (`tables/`), and page/element normalizer.
-- **Phase 2**: Celery worker pipeline (`workers/`) with batched page processing (`INGESTION_BATCH_PAGES`), incremental `processing_jobs` telemetry, and guaranteed `coverage_records` emission for every page/sheet.
-- **Phase 3–5**: High-volume 1,000+ page memory optimization and Codex review fixes in owned processing/worker modules.
+- **Phase 1**: Format router by content signature/magic bytes (`document/router.py`), storage abstraction (`local` implemented + MinIO S3-compatible env config), vertical digital PDF extractor via PyMuPDF (`extraction/`), fixture-verified XLSX/CSV (`tables/` via OpenPyXL/csv), DOCX (`python-docx`), and TXT adapters emitting `ExtractionResultDTO v1.0.0` with `page_number`, `bbox`, and `sheet_name`/`row_index`/`column_index`/`cell_range`, plus `ocr/paddle_adapter.py` interface (emitting explicit `FAILED` coverage if PaddleOCR runtime is unavailable) and `workers/ingestion_runner.py` (in-process execution in Phase 1 + Celery `celery_app.py` scaffold).
+- **Phase 2**: Full Celery worker batching (`INGESTION_BATCH_PAGES`) across Redis, Docling layout enrichment, live PaddleOCR scanned-PDF/image batch execution, and 1,000+ page throughput tuning.
+- **Phase 3–5**: High-volume memory optimization and Codex review fixes in owned processing/worker modules.
 
 ### Agent 3 — Intelligence Developer (`feature/intelligence`)
 - **Phase 2**: Configurable LLM/embedding client abstraction (Gemini primary via env vars) + 14-field Evidence Ledger extractor (`evidence/`) + PostgreSQL FTS/BM25 and `pgvector` indexer (`indexing/`).

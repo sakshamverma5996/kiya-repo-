@@ -1,7 +1,7 @@
 # AGENTS.md — Shared Development, Ownership, and Code Review Rules
 
 **Project**: Document Intelligence Platform (`document-intelligence`)
-**Phase Status**: Phase 0 (Bootstrap, Architecture, Contracts, and Review Setup)
+**Phase Status**: Phase 1 (Core Backend, Schema Migrations & Ingestion Foundation)
 **Integrity Mode**: `demo` (strict honesty: never fabricate citations, evaluation metrics, or test execution results)
 **Prohibition**: Do NOT copy code from existing open-source projects for core logic.
 

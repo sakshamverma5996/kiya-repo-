@@ -13,13 +13,13 @@
 - [x] Zero Phase 1 feature code implemented during Phase 0; environment capabilities empirically checked and unverified host isolation modes explicitly documented.
 - [ ] Codex Phase 0 independent audit (`F0-1`..`F0-4` in `reviews/latest-review.md` — currently `REVIEW REJECTED`; human project owner explicitly authorized Phase 1 start in `MSG-CODEX-20261216-0008` while keeping `F0-1`..`F0-4` tracked for resolution in Phase 1).
 
-### Phase 1: Core Backend, Schema Migrations & Ingestion Foundation (CURRENT — STABILIZED ON SQLITE/OFFLINE PG DDL; LIVE POSTGRES PENDING)
-- [ ] PostgreSQL 16 + `pgvector` Alembic migration (`0001_initial_schema.py`) executed against a **live** PostgreSQL 16 + `pgvector` instance (`alembic upgrade head --sql` offline PostgreSQL DDL and SQLite `upgrade head` -> `downgrade base` -> `upgrade head` verified; live PostgreSQL execution currently blocked because Docker Desktop Linux engine is not running and port 5432 is closed).
+### Phase 1: Core Backend, Schema Migrations & Ingestion Foundation (CURRENT — LIVE INFRASTRUCTURE VERIFIED; AWAITING OWNER APPROVAL)
+- [x] PostgreSQL 16 + `pgvector` Alembic migration (`0001_initial_schema.py`) executed cleanly against a **live** PostgreSQL 16.16 + `pgvector` 1.0.0 instance (`doc_intel_verify`: `upgrade head -> downgrade base -> upgrade head`, all 14 core entities, 49 indexes including HNSW/GIN/partial-unique, and 83 constraints verified).
 - [x] FastAPI boots with `/api/v1/health`, `/api/v1/ready`, `/api/v1/workspaces`, `/api/v1/documents/upload`, `/api/v1/jobs/{id}`, `/api/v1/documents/{id}` (+ controlled `/pages/{page_number}/image` & `/content`), and `/api/v1/workspaces/{id}/coverage` under a `trusted_local` (`127.0.0.1`) deployment boundary (`F1-2`).
 - [x] Upload enforces bounded per-file (`MAX_UPLOAD_FILE_MB`) and aggregate batch (`MAX_UPLOAD_BATCH_MB`) reads (`F1-3`), persists original bytes under safe UUID storage keys (`local` implemented, `minio` env-configured) via magic-byte content routing, cleans up saved storage on DB rollback, and handles Celery dispatch failures without stranding `QUEUED` jobs.
 - [x] Vertical digital PDF extractor (`PyMuPDF`) and fixture-verified `XLSX` (`OpenPyXL`), `CSV`, `DOCX` (`python-docx`), and `TXT` adapters emit `ExtractionResultDTO v1.0.0` retaining `page_number`, `bbox`, and `sheet_name`/`row_index`/`column_index`/`cell_range`; missing PaddleOCR runtime in Phase 1 records explicit `FAILED` `coverage_records` rather than faking OCR.
-- [x] Contract parity tests confirm Pydantic/live API & `ExtractionResultDTO` outputs match all 14 JSON Schemas in `shared/`, and negative DB tests on SQLite verify cross-workspace/cross-document/cross-page provenance rejection (`F0-2`) and claim parent checks (`F0-3`).
-- [ ] Live PostgreSQL 16 + `pgvector` runtime verification (`F1-1`) and Phase 1 stabilization review sign-off by human project owner.
+- [x] Contract parity tests confirm Pydantic/live API & `ExtractionResultDTO` outputs match all 14 JSON Schemas in `shared/`, and negative DB + cascade + Celery/Redis E2E tests pass on both the fast SQLite suite (`50 passed`) and the live PostgreSQL 16 + `pgvector` + Redis + Celery suite (`4 passed`).
+- [ ] Phase 1.1 live infrastructure review sign-off by human project owner before starting Phase 2.
 
 ### Phase 2: Async Ingestion at Scale, Evidence Ledger & Hybrid Indexing
 - [ ] Celery workers ingest mixed PDF (digital + scanned), DOCX, XLSX, CSV, TXT, and image batches updating `processing_jobs` and `coverage_records` per page.

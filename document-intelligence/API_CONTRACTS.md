@@ -158,3 +158,37 @@ Retrieve benchmark and comparison results (Baseline Chunk-and-Summarize RAG vs. 
 - **Path Param**: `id` (`uuid` or run slug `^[a-zA-Z0-9_-]{3,64}$`)
 - **Response (`200 OK`)**: `{ "evaluation_id": str, "workspace_id": uuid, "integrity_mode": str, "generated_at": iso8601, "dataset_summary": {...}, "baseline_rag_metrics": {...}, "evidence_first_metrics": {...}, "performance_benchmarks": { "qa_p95_ms": float, "summarization_total_ms": float, "ingestion_1000p_ms": float|null }, "executed": true }`
 - **Integrity Rule**: Must return `404` if no real executed evaluation artifact exists; never return fabricated or hardcoded metrics.
+
+---
+
+## 4. Windows Desktop & Grok Extensions (`/api/v1`)
+
+Existing endpoints `3.0`–`3.5` and document asset routes remain unchanged and backwards-compatible. The endpoints below power the 6 desktop workflows and Grok API integration:
+
+### 4.1 Workspaces & Jobs Management
+- `GET /api/v1/workspaces` -> `{ "workspaces": [WorkspaceResponse & { "document_count": int, "total_pages": int }] }`
+- `GET /api/v1/jobs?workspace_id=&limit=` -> `{ "jobs": ProcessingJobStatusResponse[] }`
+- `POST /api/v1/jobs/{job_id}/cancel` -> Cancels `QUEUED` or cooperatively stops `RUNNING` job (`{ "job_id": uuid, "status": "CANCELLED" | str, "cancelled": bool }`)
+
+### 4.2 Document Library, Page Content, In-Doc Search & Deletion
+- `GET /api/v1/documents?workspace_id=&search=&status=&file_extension=&limit=&offset=` -> `{ "items": DocumentLibraryItem[], "total": int }`
+- `GET /api/v1/documents/{id}/pages/{page_number}` -> Full page view (`raw_text`, `rendered_image_url`, `ocr_confidence`, `elements[]` with `bbox` and `spreadsheet_ref` tables/cells)
+- `GET /api/v1/documents/{id}/search?q=...` -> In-document matches `{ "document_id": uuid, "query": str, "matches": [{ "page_number": int, "sheet_name": str|null, "element_id": uuid|null, "snippet": str }] }`
+- `DELETE /api/v1/documents/{id}?delete_remote_files=true` -> Deletes local DB records & local files, and when requested calls `DELETE /v1/files/{file_id}` for tracked xAI files (`{ "document_id": uuid, "local_deleted": bool, "remote_files_deleted": str[], "remote_files_failed": object[] }`)
+
+### 4.3 Intelligence & Analysis (Grok + Local CitationValidator)
+All intelligence responses validate citations locally before returning: each citation `{ "document_id": uuid, "filename": str, "page_number": int|null, "sheet_name": str|null, "cell_ref": str|null, "quoted_text": str, "verification_status": "VERIFIED"|"PARTIALLY_SUPPORTED"|"UNSUPPORTED" }`.
+- `POST /api/v1/summaries/generate` -> Request `{ "workspace_id": uuid, "document_id"?: uuid, "document_ids"?: uuid[], "detail_level": "brief"|"standard"|"detailed", "transmission_consent": bool }` -> Synchronous-friendly or persisted `SummaryDetailResponse` (`executive_summary`, `section_summaries[]`, `key_findings[]`, `important_dates[]`, `important_figures[]`, `entities[]`, `action_items[]`, `conclusions[]`, `citations[]`, `insufficient_evidence`, `usage`).
+- `GET /api/v1/summaries?workspace_id=&document_id=` -> List persisted summaries for Library / Intelligence reload.
+- `GET /api/v1/summaries/{id}` -> Retrieve persisted summary by ID.
+- `POST /api/v1/questions/ask` -> Request `{ "workspace_id": uuid, "document_ids": uuid[], "question": str, "conversation_id"?: uuid, "transmission_consent": bool }` -> Returns `{ "conversation_id": uuid, "message_id": uuid, "answer_text": str, "insufficient_evidence": bool, "citations": VerifiedCitation[], "usage": AIUsageSummary, "latency_ms": int }`.
+- `GET /api/v1/conversations?workspace_id=` & `GET /api/v1/conversations/{conversation_id}` -> List and reload persisted Q&A conversations & messages.
+- `POST /api/v1/workspaces/{workspace_id}/compare` -> Request `{ "document_ids": uuid[], "focus_topic"?: str, "transmission_consent": bool }` -> Combined comparison (`common_themes[]`, `comparisons[]`, `important_dates[]`, `numerical_comparisons[]`, `contradictions[]` preserving both sources `source_a` & `source_b`, `insufficient_evidence`, `usage`).
+- `GET /api/v1/conflicts/{workspace_id}` -> Persisted contradiction list for the workspace.
+
+### 4.4 Settings, Credentials & Usage Telemetry
+- `GET /api/v1/settings` -> `{ "api_key_configured": bool, "api_key_last4": str|null, "credential_backend": str, "selected_model": str, "available_models": string[], "storage_path": str, "database_path": str, "execution_mode": str, "require_transmission_consent": bool, "auto_delete_remote_files": bool, "usage_summary": UsageTotalsDTO }` (NEVER emits raw secret)
+- `PUT /api/v1/settings` -> Updates `selected_model`, `storage_path`, `require_transmission_consent`, `auto_delete_remote_files`, and optionally `api_key` (stores in Windows Credential Manager) or `clear_api_key: true`.
+- `POST /api/v1/settings/test-grok` -> Tests Grok connection (`{ "api_key"?: str, "model"?: str }`) -> `{ "ok": bool, "model": str, "latency_ms": int, "message": str }` (never echoes API key).
+- `POST /api/v1/documents/{document_id}/remote-files/cleanup` -> Deletes remote xAI `file_id`s associated with a local document while keeping the document intact locally.
+

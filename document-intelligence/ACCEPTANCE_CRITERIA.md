@@ -4,13 +4,14 @@
 
 ## 1. Phase Gate Structure (Phases 0–5)
 
-### Phase 0: Workspace Bootstrap, Git, Architecture & Review Setup (CURRENT)
-- [ ] Shared working directory inspected; existing user files preserved untouched.
-- [ ] Git repository initialized at shared working directory with `main`, `develop`, and all 5 specialist `feature/*` branches.
-- [ ] `AGENTS.md` and all 7 mandatory architecture documents exist under `document-intelligence/` with complete specifications.
-- [ ] `document-intelligence/shared/` contains finalized JSON Schemas for the 14-field Evidence Record, core entities, error envelope, job states, and all 11 `/api/v1/*` endpoints.
-- [ ] `document-intelligence/reviews/` initialized (`README.md`, `latest-review.md` = `PENDING`, `review-status.md`, `review-history/.gitkeep`).
-- [ ] Zero Phase 1 feature code implemented; environment capabilities (agents, worktrees, branches) empirically verified.
+### Phase 0: Workspace Bootstrap, Git, Architecture & Review Setup (CURRENT — SUBMITTED FOR REVIEW)
+- [x] Shared working directory inspected (`ItemCount: 0` pre-bootstrap); no existing user files deleted, overwritten, or restructured.
+- [x] Git repository initialized at shared working directory (`c:\Users\saksham verma\Desktop\documant sumeriser`) with `main`, `develop`, and all 5 specialist `feature/*` branches aligned.
+- [x] `AGENTS.md` (mirrored identically at root and `document-intelligence/AGENTS.md`) and all 7 mandatory architecture documents exist under `document-intelligence/` with complete specifications.
+- [x] `document-intelligence/shared/` contains 12 validated JSON Schemas for the 14-field Evidence Record, 14 core entities, error envelope, job states, and all 11 `/api/v1/*` endpoints.
+- [x] `document-intelligence/reviews/` (`README.md`, `latest-review.md`, `review-status.md`, `review-history/.gitkeep`) and `agent-communication/` (`antigravity.md`, `codex.md`, `status.json`, `archive/`, `protocol/`) initialized and verified.
+- [x] Zero Phase 1 feature code implemented; environment capabilities (subagents, `git worktree`, feature branches) empirically checked and unverified host isolation modes explicitly documented.
+- [ ] Codex Phase 0 independent audit completed and Human Project Owner Phase 0 approval granted before starting Phase 1.
 
 ### Phase 1: Core Backend, Schema Migrations & Ingestion Foundation
 - [ ] PostgreSQL 16 + `pgvector` Alembic migrations deploy all 14 core entities cleanly (`alembic upgrade head`).

@@ -21,14 +21,14 @@
 
 Phase 0 empirically verifies environment capabilities before Phase 1 begins:
 
-1. **Independent Teamwork Agents**: Supported via `invoke_subagent` (`teamwork_implementer`, `teamwork_test_writer`, `teamwork_reviewer`, `teamwork_challenger`, `teamwork_spec_miner`, `teamwork_spec_reviewer`). Each specialist role is invoked as an isolated subagent conversation with explicit file ownership boundaries.
+1. **Independent Teamwork Agents**: Empirically verified via `invoke_subagent` (`teamwork` coordinator and its read-only spec reviewer subagent executed during Phase 0). Additional runtime specialist types (`self`, `research`, or dynamically defined specialist subagents via `define_subagent`) are available to the Coordinator in Phases 1–5 with explicit file-ownership prompts; the host does **not** enforce OS-level per-agent filesystem ACLs automatically, so ownership boundaries are enforced via prompt scope + Coordinator pre-merge diff checks.
 2. **Independent Worktrees**:
-   - **Git-level**: `git worktree` is supported natively by Git 2.53.0 on Windows (`git worktree add ../wt-<role> <branch>`).
-   - **Teamwork subagent-level**: `invoke_subagent` supports `Workspace: "inherit"` (default, shared working tree) and optional `"branch"` / `"share"` modes where supported by the host runtime.
+   - **Git-level (Empirically Verified)**: `git version 2.53.0.windows.1` and `git worktree list` run cleanly on this Windows host.
+   - **Teamwork subagent-level (`Workspace: "branch"` / `"share"`)**: **Unverified / not empirically tested** in Phase 0, and subagents default to `Workspace: "inherit"` (shared working tree).
    - **Practical Safeguard**: Because agents running with `Workspace: "inherit"` share the same filesystem working directory, parallel agents MUST NEVER run `git checkout` concurrently in the shared root directory! Instead:
-     - **Option A (Recommended for Parallel Execution)**: Use `git worktree` directories (one worktree per active feature branch, e.g., outside `document-intelligence/` or in a sibling scratch/worktree folder) so each specialist works on its own branch without checkout races, OR
-     - **Option B (Single-Tree Fallback)**: If worktrees are not mounted into subagents, keep `develop` checked out in the main working tree and enforce the **strict non-overlapping file ownership matrix** while Coordinator commits/cherry-picks or sequences branch updates cleanly.
-3. **Feature Branches**: Standard local Git branches (`main`, `develop`, and all five `feature/*` branches) are created and verified in Git during Phase 0.
+     - **Option A (Recommended for Parallel Execution)**: Use explicit `git worktree` directories (`git worktree add ../wt-<role> <branch>`) so each specialist works in an isolated checkout without checkout races, OR
+     - **Option B (Single-Tree Fallback)**: If worktrees are not mounted into subagents, keep `develop` checked out in the main working tree and enforce the **strict non-overlapping file ownership matrix** while Coordinator commits/merges cleanly into each branch.
+3. **Feature Branches (Empirically Verified)**: Local Git branches (`main`, `develop`, and all five `feature/*` branches) were created and verified via `git branch -v`.
 
 ---
 

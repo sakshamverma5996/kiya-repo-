@@ -2,6 +2,8 @@
 
 Repository root: `c:\Users\saksham verma\Desktop\documant sumeriser\`
 
+> **Phase 0 Disk Note**: In Phase 0, specialist application/test directories (`backend/app/...`, `backend/migrations/`, `backend/tests/`, `frontend/src/`, `frontend/tests/`, `evaluation/`, `scripts/`, `storage/`) contain `.gitkeep` scaffold placeholders only; their module files and sub-folders (`api/v1/`, `frontend/src/{components,pages,features,services,hooks,types}/`, `evaluation/{datasets,questions,ground_truth,baseline,metrics,reports}/`) are created during Phases 1–4 by their owning specialists.
+
 ```
 documant sumeriser/                          # Git repository root
 ├── .gitignore                               # Ignores .env, storage/*, venv, node_modules
@@ -11,13 +13,13 @@ documant sumeriser/                          # Git repository root
 │   ├── codex.md                             # Codex's active inbox (written by Antigravity)
 │   ├── status.json                          # Machine-readable communication & phase status
 │   ├── archive/
-│   │   ├── antigravity/                     # Processed messages archived by Antigravity (.gitkeep)
+│   │   ├── antigravity/                     # Processed messages archived by Antigravity (.gitkeep + archived msgs)
 │   │   └── codex/                           # Processed messages archived by Codex (.gitkeep)
 │   └── protocol/
 │       ├── README.md                        # Ownership, 14 rules, lifecycle & reviews/ link
 │       └── MESSAGE_FORMAT.md                # Canonical template, 9 message types & archive rules
 └── document-intelligence/                   # Project root
-    ├── AGENTS.md                            # Mirror of root AGENTS.md
+    ├── AGENTS.md                            # Exact canonical mirror of root AGENTS.md
     ├── README.md                            # Project overview & doc index
     ├── SYSTEM_DESIGN.md                     # End-to-end architecture & risks
     ├── DATABASE_SCHEMA.md                   # 14 PostgreSQL + pgvector entities & Evidence contract

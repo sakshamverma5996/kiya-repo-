@@ -17,7 +17,9 @@
           "properties": {
             "llm_model": { "type": "string" },
             "embedding_model": { "type": "string" },
-            "ocr_mode": { "type": "string", "enum": ["auto", "always", "never"], "default": "auto" }
+            "ocr_mode": { "type": "string", "enum": ["auto", "always", "never"], "default": "auto" },
+            "chunk_size_tokens": { "type": "integer", "minimum": 64, "maximum": 4096 },
+            "chunk_overlap_tokens": { "type": "integer", "minimum": 0, "maximum": 1024 }
           }
         }
       }

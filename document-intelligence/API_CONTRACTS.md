@@ -64,6 +64,7 @@ Upload one or more heterogeneous documents (`pdf`, `docx`, `xlsx`, `csv`, `txt`,
   - `workspace_id` (`uuid`, required)
   - `files` (`file[]`, required, 1–50 files per request, each `<= MAX_UPLOAD_FILE_MB`)
   - `force_ocr` (`boolean`, optional, default `false`)
+  - `allow_duplicate` (`boolean`, optional, default `false`) — bypasses `409 CONFLICT` on duplicate SHA-256 checksum within the workspace
 - **Validation**: Verify magic bytes + extension match allowed set; compute SHA-256 checksum; persist raw file before queueing Celery ingestion job.
 - **Response (`202 Accepted`)**:
   ```json

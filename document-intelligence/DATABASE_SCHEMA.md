@@ -142,7 +142,7 @@ Every row strictly satisfies the 14-field Evidence Record contract (`shared/sche
 | 3 | `document_id` | `UUID` | `FK -> documents.id ON DELETE CASCADE, NOT NULL` | Original source document ID |
 | 4 | `page_number` | `INTEGER` | `NOT NULL CHECK (page_number >= 1)` | Original source page number |
 | 5 | `element_id` | `UUID` | `FK -> document_elements.id ON DELETE CASCADE, NOT NULL` | Source structural element |
-| 6 | `element_type` | `VARCHAR(32)` | `NOT NULL` | `paragraph`, `table`, `table_cell`, `ocr_block`, `spreadsheet_row`, `heading`, `list_item` |
+| 6 | `element_type` | `VARCHAR(32)` | `NOT NULL` | `heading`, `paragraph`, `table`, `table_cell`, `list_item`, `ocr_block`, `spreadsheet_row`, `caption` |
 | 7 | `subject` | `TEXT` | `NOT NULL` | Entity/topic (e.g., `"Acme Corp Revenue"`) |
 | 8 | `predicate` | `VARCHAR(255)` | `NOT NULL` | Normalized attribute/relation (e.g., `"annual_revenue"`) |
 | 9 | `value` | `TEXT` | `NOT NULL` | Extracted value (numeric string or statement) |

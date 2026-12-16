@@ -10,7 +10,7 @@ All paths are relative to `document-intelligence/`. Overlap is strictly prohibit
 
 | Agent | Exclusive File Ownership | Forbidden Paths |
 |---|---|---|
-| **Agent 1: Backend Developer** | `backend/app/api/`<br>`backend/app/core/`<br>`backend/app/models/`<br>`backend/app/schemas/`<br>`backend/migrations/`<br>`backend/pyproject.toml`, `backend/requirements.txt`, `backend/Dockerfile`, `backend/alembic.ini`, `backend/app/main.py`, `backend/app/__init__.py` | `backend/app/services/*`, `backend/app/workers/*`, `frontend/*`, `evaluation/*`, `backend/tests/*` |
+| **Agent 1: Backend Developer** | `backend/app/api/`<br>`backend/app/core/`<br>`backend/app/models/`<br>`backend/app/schemas/`<br>`backend/migrations/`<br>`backend/pyproject.toml`, `backend/requirements.txt`, `backend/Dockerfile`, `backend/alembic.ini`, `backend/app/main.py`, `backend/app/__init__.py`, `backend/app/services/__init__.py` (package marker only) | `backend/app/services/*/*`, `backend/app/workers/*`, `frontend/*`, `evaluation/*`, `backend/tests/*` |
 | **Agent 2: Document Processing Developer** | `backend/app/services/document/`<br>`backend/app/services/extraction/`<br>`backend/app/services/ocr/`<br>`backend/app/services/tables/`<br>`backend/app/workers/` | `backend/app/api/*`, `backend/app/models/*`, `backend/migrations/*`, `backend/app/services/{evidence,indexing,retrieval,summarization,conflicts,verification}/*`, `frontend/*`, `backend/tests/*` |
 | **Agent 3: Intelligence Developer** | `backend/app/services/evidence/`<br>`backend/app/services/indexing/`<br>`backend/app/services/retrieval/`<br>`backend/app/services/summarization/`<br>`backend/app/services/conflicts/`<br>`backend/app/services/verification/` | `backend/app/api/*`, `backend/app/models/*`, `backend/migrations/*`, `backend/app/services/{document,extraction,ocr,tables}/*`, `backend/app/workers/*`, `frontend/*`, `backend/tests/*` |
 | **Agent 4: Frontend Developer** | `frontend/` **excluding** `frontend/tests/` (`frontend/src/`, `frontend/public/`, `frontend/index.html`, `frontend/package.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/Dockerfile`) | `backend/*`, `frontend/tests/*`, `evaluation/*`, `shared/*` |
@@ -59,7 +59,7 @@ All paths are relative to `document-intelligence/`. Overlap is strictly prohibit
    - Step A: `feature/backend` (models, migrations, API routes, service interfaces) -> `develop`
    - Step B: `feature/document-processing` & `feature/intelligence` -> `develop` (Coordinator verifies zero path overlap)
    - Step C: `feature/frontend` & `feature/qa-evaluation` -> `develop`
-4. **Conflict Resolution**: If a specialist encounters an interface mismatch or needs a schema change:
+4. **Conflict Resolution**: If a specialist encounters an interface mismatch or needs a schema change (including shared package manifests such as Agent 5 requesting Vitest/Playwright devDependencies in Agent 4's `frontend/package.json`):
    - The specialist does **NOT** edit another agent's file.
    - The specialist notifies the Coordinator with the proposed contract delta.
    - Coordinator arbitrates, updates `shared/` or routes the change to the owning agent, and updates `reviews/review-status.md` if affected.

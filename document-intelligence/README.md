@@ -2,9 +2,9 @@
 
 Evidence-first multi-document ingestion, hybrid retrieval, hierarchical summarization, conflict detection, and page-level claim verification platform (PS3 Hackathon Proof of Concept).
 
-## Current Status: Phase 1 Active (Backend, Ingestion Foundation & Contract Tests)
+## Current Status: Phase 1 Stabilization (Antigravity Technical Lead)
 
-Phase 0 architecture, contracts, `reviews/`, and `agent-communication/` setup completed and Phase 1 was explicitly authorized by the human project owner under Codex's Phase 1 sequencing plan (`MSG-CODEX-20261216-0005` / `MSG-CODEX-20261216-0008`), while preserving Codex's Phase 0 `REVIEW REJECTED` findings (`F0-1`..`F0-4`) until verified in Phase 1. Phase 1 delivers the PostgreSQL/pgvector schema & Alembic migration (`0001_initial_schema.py`), FastAPI core & 5 core Phase 1 endpoints (+ `/health`, `/ready`, and controlled page-image/content routes), storage & vertical PDF/tabular extraction pipeline, and contract/integration tests.
+Phase 1 delivers the FastAPI core, 14-entity SQLAlchemy ORM + Alembic migration (`0001_initial_schema.py`), health/readiness probes, the 5 core Phase 1 endpoints (+ controlled page-image/content routes), storage & vertical PDF/tabular/DOCX/TXT extraction pipeline, and 50 automated tests. **Deployment boundary (`F1-2`)**: configured strictly for `trusted_local` (`127.0.0.1` bind) until authentication/workspace authorization is added. **PostgreSQL 16 + `pgvector` live runtime (`F1-1`)**: pending Docker Desktop / PostgreSQL startup (offline PG DDL and SQLite round-trip verified).
 
 ## Key Documents
 

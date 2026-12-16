@@ -1,56 +1,50 @@
-﻿# Independent Phase 0 Architecture Review
+﻿# Independent Phase 1 Review and Phase 0 Finding Closure
 
-**Status:** REVIEW REJECTED — revisions required  
-**Milestone:** Phase 0 — architecture, contracts, ownership, and workflow  
-**Audited branch / commit:** `develop` / `c60b4f99b5f07bdbf4181cf4c68ba056ce721063` (full SHA verified with `git rev-parse HEAD`)  
-**Submitted SHA:** `31f3e081e3c7ca027f0426b4d7acd67017febaba` in `reviews/review-status.md`  
-**Working tree:** clean at audit time  
-**Test status:** No application tests were run; the repository contains only Phase 0 scaffold files. This review is a specification/repository audit, not a runtime validation.
+**Status:** NOT APPROVED — PostgreSQL runtime verification is blocked; one upload resource issue was fixed in the working tree.
+**Audited branch / commit:** `develop` / `d685fb56424635d644d33ee69b0dc96d5d531edd`
+**Additional working-tree change:** bounded upload reads and aggregate batch-size limit (not part of the audited commit SHA).
+**Code changes made during review:** five upload-limit files; review report/status and prior-report archive also updated.
+**Test execution:** `python -m pytest document-intelligence/backend/tests -q` — **48 passed**, five dependency deprecation warnings.
+**PostgreSQL runtime:** not verified; Docker CLI is installed but `docker info` cannot connect to the Docker Desktop Linux engine. PostgreSQL migration was tested as generated offline DDL and the schema round-trip was tested on SQLite.
 
-## Summary
+## What passed review
 
-The Phase 0 package exists and the seven architecture documents, 12 JSON schema files, communication protocol, and all seven local branches are present. The five specialist ownership roots are mostly disjoint, and `git worktree list` reports the repository worktree. However, Phase 0 is **not ready for approval**. The review request identifies a stale commit SHA, the Phase 1 scope conflicts between architecture and acceptance criteria, and the schema does not enforce relational consistency for source provenance. These issues make the next phase's scope and key evidence links insufficiently reliable.
+- The repository contains the Phase 0 architecture package, shared schemas, Phase 1 backend/API, migrations, document processing adapters, and tests. Specialist ownership boundaries remain generally distinct.
+- The Phase 1 scope is now aligned across the acceptance checklist, API contract, and agent responsibilities: in-process ingestion, PDF and tabular/text formats, explicit OCR failure coverage, and Celery scale processing deferred to Phase 2.
+- Alembic offline PostgreSQL DDL includes all 14 entities, pgvector/FTS, and the composite provenance constraints. SQLite migration upgrade/downgrade/upgrade succeeds.
+- The negative provenance and claim-parent tests pass on SQLite. API, extraction, and schema parity tests also pass.
+- No hybrid retrieval, summarization, conflict detection, evidence extraction, or frontend features were added prematurely; those remain later-phase scope.
 
-## Findings
+## Findings and limitations
 
-### F0-1 — HIGH — Phase 1 acceptance scope contradicts agent task allocation
+### F1-1 — HIGH — PostgreSQL 16 runtime migration remains unverified
 
-- **Files:** `document-intelligence/ACCEPTANCE_CRITERIA.md` (Phase 1 checklist); `document-intelligence/AGENT_RESPONSIBILITIES.md:28-34`; `document-intelligence/API_CONTRACTS.md:61-84`.
-- **Issue:** Acceptance criteria require PyMuPDF, Docling, PaddleOCR, and OpenPyXL adapters with bounding-box and spreadsheet provenance in Phase 1. Agent responsibilities also allocate scanned PDF/image OCR and XLSX/CSV/TXT parsing to Agent 2 in Phase 1. The API contract says uploads enqueue asynchronous Celery ingestion, while Agent 2's Phase 1 allocation does not clearly include the worker pipeline (the architecture assigns worker pipeline to Phase 2). Meanwhile the proposed Phase 1 plan narrows delivery to a PDF vertical slice and defers some formats. These describe materially different deliverables and cannot all be used as the Phase 1 gate.
-- **Verification:** Read the cited sections; their stated scope and sequencing differ.
-- **Correction:** Coordinator should choose and document one Phase 1 scope consistently across acceptance criteria, API semantics, responsibilities, project structure, and Phase 1 plan. Explicitly state supported formats, whether OCR and Celery execute in Phase 1, and what response/job states mean for formats deferred to later phases. Do not mark this gate complete until the corresponding fixtures and tests are specified.
+- **Files:** `document-intelligence/backend/migrations/versions/0001_initial_schema.py`; `document-intelligence/backend/tests/test_migrations.py`; `document-intelligence/ACCEPTANCE_CRITERIA.md`.
+- **Issue:** Phase 1 calls for deployment of all 14 entities to PostgreSQL 16 with pgvector. Current checks generate PostgreSQL SQL offline and perform a SQLite round-trip, but do not execute the migration against PostgreSQL. This leaves PG-specific features (pgvector extension/HNSW, composite FKs, partial-column `ON DELETE SET NULL`, triggers/constraints) unverified on the target database.
+- **Verification:** Executed full pytest suite (48 passed); attempted `docker info`, which failed because the Docker Desktop engine is not running. The acceptance checklist itself records live PostgreSQL as pending.
+- **Correction:** Start PostgreSQL 16 + pgvector in an available environment and run `alembic upgrade head`, inspect the resulting schema, and execute the negative provenance/claim tests against PostgreSQL. Keep this gate open until actual output is recorded. No test is claimed for PostgreSQL.
 
-### F0-2 — HIGH — Foreign keys allow provenance records to point across different workspaces/documents/pages
+### F1-2 — MEDIUM — Unauthenticated document and workspace routes
 
-- **Files:** `document-intelligence/DATABASE_SCHEMA.md:79-115,135-156,219-234,237-253,276-291`; `document-intelligence/shared/schemas/evidence_record.schema.json`.
-- **Issue:** Child rows independently reference `workspace_id`, `document_id`, `page_id`, `element_id`, or `evidence_id` using single-column foreign keys. The schema does not require these references to belong to the same workspace/document/page. For example, a citation may claim workspace A and document A while its `page_id` or `evidence_id` belongs to document B; an evidence record can name an `element_id` from another document. Such rows can satisfy every listed FK while breaking the platform's central exact-source guarantee. JSON Schema checks field shape, not these cross-record relationships.
-- **Verification:** Reviewed relationship summary and detailed FK declarations; no composite foreign keys or equivalent integrity rules are specified for these ownership relationships.
-- **Correction:** Define composite unique keys and composite foreign keys (or equivalent enforced transactional constraints) that bind workspace/document/page/element/evidence references to the same source chain. Add explicit checks that page numbers and any denormalized workspace/document IDs agree with their referenced rows. Add migration-level negative tests that attempt mismatched cross-workspace and cross-document links and assert rejection.
+- **Files:** `document-intelligence/backend/app/api/v1/documents.py`; `document-intelligence/backend/app/api/v1/jobs.py`; `document-intelligence/backend/app/api/v1/workspaces.py`; `document-intelligence/backend/app/main.py`.
+- **Issue:** Routes retrieve document bytes, rendered page images, job states, and workspace coverage by UUID without authentication or an authorization check. UUIDs are hard to guess but are not access control. If this service is reachable beyond a trusted local demo, any caller with an identifier can read uploaded material.
+- **Verification:** Inspected route dependencies; they enforce database existence only. The architecture does not specify an authentication/authorization mechanism.
+- **Correction:** Before exposing beyond a trusted local demo, add an authenticated principal and enforce workspace membership/authorization on every workspace/document/job/content route. Until then, document and enforce a localhost/private-network deployment boundary. This finding is a deployment risk, not a claim that the hackathon-local configuration is publicly exposed.
 
-### F0-3 — MEDIUM — Claim source association is polymorphic but referential integrity is unspecified
+### F1-3 — LOW — Upload buffering needed an aggregate bound (fixed in working tree)
 
-- **Files:** `document-intelligence/DATABASE_SCHEMA.md:203-217`; `document-intelligence/SYSTEM_DESIGN.md:109-115`.
-- **Issue:** `claims.source_type` and `claims.source_id` may refer to a collection summary, document summary, or Q&A query, but `source_id` has no FK and the Q&A query entity/table is not among the 14 entities. Deletion, orphan handling, and proof that a claim belongs to the stated workspace are therefore undefined. This weakens the durable audit trail for verified claims and citations.
-- **Verification:** Schema lists a bare UUID `source_id` and only indexes `(workspace_id, source_type, source_id)`; no target relationships or Q&A query persistence model are specified.
-- **Correction:** Choose an integrity-preserving representation before migrations: a shared persisted output/query parent with a real FK, separate nullable FKs with a constraint enforcing exactly one valid parent, or a documented immutable output record. Specify deletion behavior and workspace consistency. Update the entity count/contracts if a new entity is required.
+- **Files:** `document-intelligence/backend/app/api/v1/documents.py`; `document-intelligence/backend/app/core/config.py`; `document-intelligence/backend/tests/test_api_integration.py`; `document-intelligence/.env.example`; `document-intelligence/API_CONTRACTS.md`.
+- **Issue:** The implementation read each entire file before checking the per-file limit and allowed up to 50 files at the per-file maximum, creating an unbounded-in-practice memory spike per request.
+- **Correction made:** Reads are now capped at one byte beyond each file limit, and the request has configurable `MAX_UPLOAD_BATCH_MB` (default 200 MB). The API contract and env example document the aggregate cap; a regression test verifies aggregate overflow returns 413.
+- **Verification:** Full test suite rerun after the change: **48 passed**. `git diff --check` passed. Ruff was unavailable (`No module named ruff`), so lint was not run.
 
-### F0-4 — MEDIUM — Review submission SHA does not match the audited HEAD
+## Phase 0 finding disposition
 
-- **Files:** `document-intelligence/reviews/review-status.md` (`Reviewed commit`); `agent-communication/codex.md` (`MSG-20261216-0004`); Git branch state.
-- **Issue:** The formal submission and status point to `31f3e08...`, while current `develop`, `main`, and all five feature branches are at `c60b4f9...`. The current commit includes later protocol/review status changes. A review cannot be attributed unambiguously to the submitted commit until status records the exact commit actually audited.
-- **Verification:** `git rev-parse HEAD`, `git branch -avv`, and the formal review request/status file were inspected. All seven branches point to `c60b4f9...`; status/request identify `31f3e08...`.
-- **Correction:** Coordinator should freeze the reviewed tree and update `review-status.md` and the review request to the exact full SHA. If any files change after review, resubmit the new SHA for re-review.
-
-## Other audit checks
-
-- **Seven documents:** `SYSTEM_DESIGN.md`, `DATABASE_SCHEMA.md`, `API_CONTRACTS.md`, `AGENT_RESPONSIBILITIES.md`, `GIT_WORKFLOW.md`, `ACCEPTANCE_CRITERIA.md`, and `PROJECT_STRUCTURE.md` exist.
-- **Schemas:** 12 JSON schema files exist (4 entity/shared schemas and 8 grouped API schemas). Antigravity reports parsing validation; this audit inspected the schemas but did not rerun a schema validator. The grouped API files do not by filename alone establish eleven independently machine-validated endpoint contracts; contract parity must be tested during implementation.
-- **API coverage:** `API_CONTRACTS.md` describes eleven routes and request/response/error/job states. Concerns about scope and source integrity are in F0-1/F0-2. Phase 0 has no executable OpenAPI definition or implementation tests; none are claimed here.
-- **Ownership:** Specialist application/test paths are distinct. Shared config and manifests that Agent 5 may need to influence are correctly assigned to their owning agents with a Coordinator escalation path. The ownership matrix is readable and consistent with the README/project structure at a high level.
-- **Git/worktrees:** Repository root is correct; `develop`, `main`, and five `feature/*` branches exist and currently point to the same commit. `git worktree list` shows the primary checkout only; separate specialist worktrees are not present. Host subagent isolation modes are marked unverified in the workflow, appropriately.
-- **Phase 1 scaffolding:** No application implementation was found; implementation and tests remain unstarted.
+- **F0-1 (HIGH):** Documentation and Phase 1 scope have been reconciled; API and extraction integration tests pass. Closed for documentation/scope consistency.
+- **F0-2 (HIGH):** Composite provenance constraints exist in ORM/migration; negative tests pass on SQLite and PostgreSQL DDL generation includes the constraints. PostgreSQL runtime verification remains part of F1-1, so production-database enforcement is not yet verified.
+- **F0-3 (MEDIUM):** Claim-parent constraints exist; negative tests pass on SQLite. PostgreSQL runtime verification remains part of F1-1.
+- **F0-4 (MEDIUM):** Earlier Phase 0 submission SHA mismatch is documented. This Phase 1 audit identifies the exact merged commit plus an uncommitted review fix; Coordinator must freeze and submit a new exact SHA after incorporating or rejecting the working-tree patch.
 
 ## Decision
 
-**Do not approve Phase 0 and do not start Phase 1 yet.** Resolve F0-1 and F0-2, disposition F0-3, and resubmit with the exact frozen commit SHA. No application tests were run as part of this architecture review.
-
+**Do not mark Phase 1 approved yet.** The current implementation passes its automated test suite, but the required PostgreSQL 16 + pgvector migration has not been run on a live target database. F1-2 also needs an explicit deployment boundary or auth plan before external exposure. The human owner authorized Phase 1 start; this report does not reverse that authorization. The uploaded-memory correction is present locally but remains uncommitted.

@@ -1,7 +1,7 @@
 # AGENTS.md — Shared Development, Ownership, and Code Review Rules
 
 **Project**: Document Intelligence Platform (`document-intelligence`)
-**Phase Status**: Phase 1 (Core Backend, Schema Migrations & Ingestion Foundation)
+**Phase Status**: Phase 1 Stabilization (Core Backend, Schema Migrations & Ingestion Foundation)
 **Integrity Mode**: `demo` (strict honesty: never fabricate citations, evaluation metrics, or test execution results)
 **Prohibition**: Do NOT copy code from existing open-source projects for core logic.
 
@@ -9,10 +9,10 @@
 
 ## 1. Purpose and Authority
 
-This file defines the binding engineering rules, non-overlapping file ownership boundaries, Git workflow rules, and independent code review workflow for all specialist agents and the Coordinator.
+This file defines the binding engineering rules, non-overlapping file ownership boundaries, Git workflow rules, and verification workflow for all specialist roles managed by Antigravity.
 
-- **Coordinator / Technical Lead**: Owns architecture integration, shared contracts, review coordination, branch merges, and phase gating.
-- **Codex (Senior Code Auditor)**: Operates independently as Senior Code Auditor using `document-intelligence/reviews/` as the **sole** formal audit/review channel, paired with `agent-communication/` for asynchronous structured inbox messaging with the Coordinator. Codex provides independent technical review — **not** final project authorization (which rests with the human project owner).
+- **Coordinator / Technical Lead (Antigravity)**: Sole development environment and coordinator. Owns architecture integration, shared contracts, specialist coordination, branch merges, and phase gating across the five specialist responsibilities (Backend, Document Processing, Intelligence, Frontend, QA & Integration).
+- **Historical Audit Artifacts**: Prior `document-intelligence/reviews/` and `agent-communication/` artifacts are preserved as historical records; external CodeX messaging is discontinued per the Phase 1 recovery directive.
 
 ---
 

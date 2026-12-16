@@ -192,6 +192,15 @@ async def save_storage_bytes(
     return str(result) if result else storage_key
 
 
+async def delete_storage_uri(storage_uri: str) -> None:
+    """Best-effort cleanup of a persisted object URI when a transaction rolls back."""
+    backend = get_storage_backend_instance()
+    deleter = getattr(backend, "delete", None)
+    if deleter is None:
+        return
+    await _maybe_await(deleter(storage_uri))
+
+
 async def read_storage_bytes(storage_uri: str) -> bytes:
     """Load bytes from Agent 2's storage backend, mapping missing objects to 404."""
     backend = get_storage_backend_instance()

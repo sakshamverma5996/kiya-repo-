@@ -283,7 +283,8 @@ def _run_sync_session(
             )
             document.page_count = result.total_units
             document.mime_type = result.detected_mime_type
-            document.file_extension = result.detected_extension
+            if result.detected_extension and result.detected_extension != "unknown":
+                document.file_extension = result.detected_extension
             document.ingestion_status = doc_status
 
             job.status = job_status
@@ -346,15 +347,16 @@ async def _run_async_session(
         await session.commit()
 
         try:
-            raw_bytes = storage.read_bytes(document.storage_uri)
+            raw_bytes = await asyncio.to_thread(storage.read_bytes, document.storage_uri)
             pipeline = DocumentProcessingPipeline()
-            result = pipeline.process_bytes(
-                workspace_id=document.workspace_id,
-                document_id=document.id,
-                data=raw_bytes,
-                filename=document.filename,
-                force_ocr=force_ocr,
-                storage=storage,
+            result = await asyncio.to_thread(
+                pipeline.process_bytes,
+                document.workspace_id,
+                document.id,
+                raw_bytes,
+                document.filename,
+                force_ocr,
+                storage,
                 claimed_mime=document.mime_type,
             )
 
@@ -414,7 +416,9 @@ async def _run_async_session(
                 await session.flush()
 
             coverage_objects: list[Any] = []
+            seen_pages: set[int] = set()
             for cov_dto in result.coverage_items:
+                seen_pages.add(cov_dto.page_number)
                 coverage_objects.append(
                     CoverageRecord(
                         id=uuid.uuid4(),
@@ -429,6 +433,29 @@ async def _run_async_session(
                         error_reason=cov_dto.error_reason,
                     )
                 )
+
+            # Belt-and-suspenders guard: guarantee coverage record for every extracted page
+            for page_dto in result.pages:
+                if page_dto.page_number not in seen_pages:
+                    coverage_objects.append(
+                        CoverageRecord(
+                            id=uuid.uuid4(),
+                            workspace_id=document.workspace_id,
+                            document_id=document.id,
+                            page_id=page_id_by_number.get(page_dto.page_number),
+                            page_number=page_dto.page_number,
+                            sheet_name=page_dto.sheet_name,
+                            status="INDEXED" if page_dto.raw_text else "SKIPPED",
+                            elements_extracted=len(page_dto.elements),
+                            evidence_extracted=0,
+                            error_reason=(
+                                None
+                                if page_dto.raw_text
+                                else "Page yielded no extractable text"
+                            ),
+                        )
+                    )
+
             if coverage_objects:
                 session.add_all(coverage_objects)
 
@@ -437,7 +464,8 @@ async def _run_async_session(
             )
             document.page_count = result.total_units
             document.mime_type = result.detected_mime_type
-            document.file_extension = result.detected_extension
+            if result.detected_extension and result.detected_extension != "unknown":
+                document.file_extension = result.detected_extension
             document.ingestion_status = doc_status
 
             job.status = job_status

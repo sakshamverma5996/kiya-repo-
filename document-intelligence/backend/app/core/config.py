@@ -22,10 +22,11 @@ class Settings(BaseSettings):
     APP_NAME: str = "document-intelligence-api"
     APP_VERSION: str = "0.1.0"
     APP_ENV: str = "development"
-    APP_HOST: str = "0.0.0.0"
+    APP_HOST: str = "127.0.0.1"
     APP_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
     INTEGRITY_MODE: str = "demo"
+    DEPLOYMENT_BOUNDARY: Literal["trusted_local", "private_network"] = "trusted_local"
     EXECUTION_MODE: Literal["inprocess", "celery"] = "inprocess"
     CORS_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -76,6 +77,7 @@ class Settings(BaseSettings):
     OCR_ENGINE: str = "paddleocr"
     OCR_LANGUAGE: str = "en"
     MAX_UPLOAD_FILE_MB: int = 200
+    MAX_UPLOAD_BATCH_MB: int = 200
     MAX_UPLOAD_FILES_PER_REQUEST: int = 50
     MAX_WORKSPACE_PAGES: int = 5000
     INGESTION_BATCH_PAGES: int = 25
@@ -86,6 +88,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_file_bytes(self) -> int:
         return self.MAX_UPLOAD_FILE_MB * 1024 * 1024
+
+    @property
+    def max_upload_batch_bytes(self) -> int:
+        return self.MAX_UPLOAD_BATCH_MB * 1024 * 1024
 
     @property
     def effective_async_database_url(self) -> str:

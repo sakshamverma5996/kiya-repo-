@@ -7,11 +7,15 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+import logging
+
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
 from app.core.database import reset_db_engines
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -19,6 +23,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Initialize logging on startup and dispose database pools on shutdown."""
     settings = get_settings()
     configure_logging(settings.LOG_LEVEL)
+    if settings.DEPLOYMENT_BOUNDARY == "trusted_local" and settings.APP_HOST == "0.0.0.0":
+        logger.warning(
+            "Service configured for trusted_local boundary without route auth while APP_HOST=0.0.0.0; bind to 127.0.0.1 or place behind an authenticated private-network proxy before exposing."
+        )
     try:
         yield
     finally:

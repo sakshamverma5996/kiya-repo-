@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     build_storage_key,
+    delete_storage_uri,
     detect_format_via_router,
     dispatch_document_ingestion,
     get_app_settings,
@@ -127,16 +128,26 @@ async def upload_documents(
 
     prepared_uploads: list[_PreparedUpload] = []
     seen_batch_checksums: set[str] = set()
+    total_upload_bytes = 0
 
     for upload in files:
         safe_name = _sanitize_filename(upload.filename)
-        data = await upload.read()
+        remaining_batch_bytes = max(0, settings.max_upload_batch_bytes - total_upload_bytes)
+        read_cap = min(settings.max_upload_file_bytes, remaining_batch_bytes) + 1
+        # Bound each read by both the per-file cap and remaining aggregate batch budget.
+        data = await upload.read(read_cap)
         if not data:
             raise BadRequestError(f"Uploaded file '{safe_name}' is empty.")
 
         if len(data) > settings.max_upload_file_bytes:
             raise PayloadTooLargeError(
                 f"File '{safe_name}' exceeds maximum upload size of {settings.MAX_UPLOAD_FILE_MB} MB."
+            )
+
+        total_upload_bytes += len(data)
+        if total_upload_bytes > settings.max_upload_batch_bytes:
+            raise PayloadTooLargeError(
+                f"Combined upload exceeds maximum batch size of {settings.MAX_UPLOAD_BATCH_MB} MB."
             )
 
         detected = await detect_format_via_router(
@@ -182,60 +193,75 @@ async def upload_documents(
         )
 
     created_pairs: list[tuple[Document, ProcessingJob]] = []
-
-    for item in prepared_uploads:
-        storage_key = build_storage_key(
-            workspace_id=workspace_id,
-            document_id=item.document_id,
-            filename=item.filename,
-            extension=item.extension,
-        )
-        saved_uri = await save_storage_bytes(
-            storage_key=storage_key,
-            data=item.data,
-            content_type=item.mime_type,
-        )
-
-        doc = Document(
-            id=item.document_id,
-            workspace_id=workspace_id,
-            filename=item.filename,
-            mime_type=item.mime_type,
-            file_extension=item.extension,
-            file_size_bytes=len(item.data),
-            sha256_checksum=item.sha256_checksum,
-            is_duplicate=item.is_duplicate,
-            storage_uri=saved_uri,
-            page_count=0,
-            ingestion_status="PENDING",
-            metadata_={
-                "force_ocr": force_ocr,
-                "allow_duplicate": allow_duplicate,
-            },
-        )
-        job = ProcessingJob(
-            id=item.job_id,
-            workspace_id=workspace_id,
-            document_id=item.document_id,
-            job_type="INGESTION",
-            status="QUEUED",
-            current_stage="UPLOADED",
-            progress_percent=0.0,
-            total_units=0,
-            processed_units=0,
-            failed_units=0,
-        )
-        db.add(doc)
-        db.add(job)
-        created_pairs.append((doc, job))
+    saved_uris: list[str] = []
 
     try:
+        for item in prepared_uploads:
+            storage_key = build_storage_key(
+                workspace_id=workspace_id,
+                document_id=item.document_id,
+                filename=item.filename,
+                extension=item.extension,
+            )
+            saved_uri = await save_storage_bytes(
+                storage_key=storage_key,
+                data=item.data,
+                content_type=item.mime_type,
+            )
+            saved_uris.append(saved_uri)
+
+            doc = Document(
+                id=item.document_id,
+                workspace_id=workspace_id,
+                filename=item.filename,
+                mime_type=item.mime_type,
+                file_extension=item.extension,
+                file_size_bytes=len(item.data),
+                sha256_checksum=item.sha256_checksum,
+                is_duplicate=item.is_duplicate,
+                storage_uri=saved_uri,
+                page_count=0,
+                ingestion_status="PENDING",
+                metadata_={
+                    "force_ocr": force_ocr,
+                    "allow_duplicate": allow_duplicate,
+                },
+            )
+            job = ProcessingJob(
+                id=item.job_id,
+                workspace_id=workspace_id,
+                document_id=item.document_id,
+                job_type="INGESTION",
+                status="QUEUED",
+                current_stage="UPLOADED",
+                progress_percent=0.0,
+                total_units=0,
+                processed_units=0,
+                failed_units=0,
+            )
+            db.add(doc)
+            db.add(job)
+            created_pairs.append((doc, job))
+
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
+        for uri in saved_uris:
+            try:
+                await delete_storage_uri(uri)
+            except Exception:
+                pass
         raise ConflictError(
             "Duplicate document checksum conflict while persisting upload."
         ) from exc
+    except Exception:
+        await db.rollback()
+        for uri in saved_uris:
+            try:
+                await delete_storage_uri(uri)
+            except Exception:
+                pass
+        raise
 
     if settings.EXECUTION_MODE == "inprocess":
         for doc, job in created_pairs:
@@ -247,16 +273,31 @@ async def upload_documents(
                 force_ocr=force_ocr,
             )
     else:
-        for doc, job in created_pairs:
-            celery_task_id = _enqueue_celery_ingestion(
-                document_id=doc.id,
-                job_id=job.id,
-                workspace_id=workspace_id,
-                force_ocr=force_ocr,
-            )
-            if celery_task_id:
-                job.celery_task_id = celery_task_id
-        await db.commit()
+        try:
+            for doc, job in created_pairs:
+                celery_task_id = _enqueue_celery_ingestion(
+                    document_id=doc.id,
+                    job_id=job.id,
+                    workspace_id=workspace_id,
+                    force_ocr=force_ocr,
+                )
+                if celery_task_id:
+                    job.celery_task_id = celery_task_id
+            await db.commit()
+        except Exception as exc:
+            for doc, job in created_pairs:
+                if not job.celery_task_id:
+                    job.status = "FAILED"
+                    job.current_stage = "DONE"
+                    job.error_details = {
+                        "error_type": type(exc).__name__,
+                        "message": str(exc),
+                    }
+                    doc.ingestion_status = "FAILED"
+            await db.commit()
+            raise DependencyUnavailableError(
+                "Failed to dispatch document ingestion to Celery worker queue."
+            ) from exc
 
     return UploadDocumentsResponse(
         workspace_id=workspace_id,

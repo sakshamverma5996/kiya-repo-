@@ -3,6 +3,7 @@
 **Base Path**: `/api/v1`
 **Content-Type**: `application/json` (except `POST /api/v1/documents/upload` which uses `multipart/form-data`)
 **Schema Source of Truth**: `document-intelligence/shared/api-contracts/*.schema.json` and `document-intelligence/shared/schemas/*.schema.json`
+**Deployment Boundary (`F1-2`)**: Phase 1 routes authenticate/authorize by trusted-local / private-network boundary only (`APP_HOST=127.0.0.1`, `DEPLOYMENT_BOUNDARY=trusted_local`, `127.0.0.1` Compose bindings). Do not expose on public/untrusted networks until authenticated principal & workspace membership checks are added.
 
 ---
 
@@ -32,7 +33,7 @@ All non-2xx responses MUST return the canonical error envelope (`shared/schemas/
 | `400` | `BAD_REQUEST` | Malformed multipart payload, unsupported MIME/extension |
 | `404` | `NOT_FOUND` | Workspace, document, job, summary, citation, or evaluation ID not found |
 | `409` | `CONFLICT` | Duplicate document checksum in workspace (unless `allow_duplicate=true`) |
-| `413` | `PAYLOAD_TOO_LARGE` | File exceeds `MAX_UPLOAD_FILE_MB` |
+| `413` | `PAYLOAD_TOO_LARGE` | File exceeds `MAX_UPLOAD_FILE_MB` or combined batch exceeds `MAX_UPLOAD_BATCH_MB` |
 | `422` | `VALIDATION_ERROR` | Pydantic / schema validation failure |
 | `429` | `RATE_LIMITED` | Upstream LLM or API rate limit exceeded |
 | `500` | `INTERNAL_ERROR` | Unhandled server error (never leaks stack traces or env secrets) |
@@ -67,7 +68,7 @@ Create a document workspace.
 Upload one or more heterogeneous documents (`pdf`, `docx`, `xlsx`, `csv`, `txt`, `png`, `jpg`, `jpeg`, `tiff`) into a workspace and enqueue async ingestion.
 - **Request (`multipart/form-data`)**:
   - `workspace_id` (`uuid`, required)
-  - `files` (`file[]`, required, 1–50 files per request, each `<= MAX_UPLOAD_FILE_MB`)
+  - `files` (`file[]`, required, 1–50 files per request, each `<= MAX_UPLOAD_FILE_MB`; combined bytes `<= MAX_UPLOAD_BATCH_MB`)
   - `force_ocr` (`boolean`, optional, default `false`)
   - `allow_duplicate` (`boolean`, optional, default `false`) — bypasses `409 CONFLICT` on duplicate SHA-256 checksum within the workspace
 - **Validation**: Verify magic bytes/container signature + extension match allowed set; compute SHA-256 checksum; persist raw file under UUID storage key before queueing ingestion (`EXECUTION_MODE=inprocess` FastAPI `BackgroundTasks` invoking `ingestion_runner` in Phase 1, or `EXECUTION_MODE=celery` worker queue in Phase 2+). Always returns `ingestion_status: "PENDING"` in `202 Accepted`; never pretends synchronous completion. If OCR runtime is unavailable in Phase 1, scanned pages are explicitly marked `FAILED` in `coverage_records` rather than silently dropped.

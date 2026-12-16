@@ -273,6 +273,22 @@ def test_deduplication_and_error_paths(
     assert r413.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
 
     monkeypatch.setenv("MAX_UPLOAD_FILE_MB", "10")
+    monkeypatch.setenv("MAX_UPLOAD_BATCH_MB", "1")
+    get_settings.cache_clear()
+
+    # Combined files are bounded even when each file is below the per-file limit.
+    batch_too_big = client.post(
+        "/api/v1/documents/upload",
+        data={"workspace_id": ws_id, "allow_duplicate": "true"},
+        files=[
+            ("files", ("first.txt", b"a" * 600_000, "text/plain")),
+            ("files", ("second.txt", b"b" * 500_000, "text/plain")),
+        ],
+    )
+    assert batch_too_big.status_code == 413
+    assert batch_too_big.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+    monkeypatch.setenv("MAX_UPLOAD_BATCH_MB", "200")
     get_settings.cache_clear()
 
     # 400 BAD_REQUEST on spoofed executable and mismatched extension
@@ -350,3 +366,74 @@ async def test_async_client_end_to_end_upload_and_poll(
     assert cov["total_documents"] == 1
     assert cov["indexed_pages"] == 1
     assert cov["coverage_percentage"] == 100.0
+
+
+def test_upload_cleans_up_storage_on_db_commit_failure(
+    client: TestClient,
+    isolated_env: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify saved raw files are deleted if DB commit raises IntegrityError."""
+    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    ws_id = client.post("/api/v1/workspaces", json={"name": "Rollback Cleanup WS"}).json()["id"]
+    storage_dir = isolated_env["storage_dir"]
+    before_files = [p for p in storage_dir.rglob("*") if p.is_file()]
+
+    original_commit = AsyncSession.commit
+    fail_next = {"armed": True}
+
+    async def failing_commit(self: AsyncSession) -> None:
+        if fail_next["armed"]:
+            fail_next["armed"] = False
+            raise SAIntegrityError("simulated commit failure", None, Exception("dup"))
+        await original_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+
+    resp = client.post(
+        "/api/v1/documents/upload",
+        data={"workspace_id": ws_id},
+        files=[("files", ("rollback_test.txt", b"rollback cleanup test content", "text/plain"))],
+    )
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "CONFLICT"
+
+    after_files = [p for p in storage_dir.rglob("*") if p.is_file()]
+    assert after_files == before_files
+
+
+def test_celery_dispatch_failure_marks_job_and_document_failed(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Celery dispatch error transitions job and document to FAILED instead of stranding QUEUED."""
+    from app.api.v1 import documents as docs_mod
+    from app.models.entities import ProcessingJob
+
+    ws_id = client.post("/api/v1/workspaces", json={"name": "Celery Fail WS"}).json()["id"]
+    monkeypatch.setenv("EXECUTION_MODE", "celery")
+    get_settings.cache_clear()
+
+    def broken_enqueue(**_kwargs: object) -> str | None:
+        raise RuntimeError("Redis broker offline")
+
+    monkeypatch.setattr(docs_mod, "_enqueue_celery_ingestion", broken_enqueue)
+
+    resp = client.post(
+        "/api/v1/documents/upload",
+        data={"workspace_id": ws_id},
+        files=[("files", ("celery_fail.txt", b"celery failure test", "text/plain"))],
+    )
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+
+    monkeypatch.setenv("EXECUTION_MODE", "inprocess")
+    get_settings.cache_clear()
+
+    with get_sync_session_factory()() as session:
+        jobs = session.query(ProcessingJob).filter(ProcessingJob.workspace_id == UUID(ws_id)).all()
+        docs = session.query(Document).filter(Document.workspace_id == UUID(ws_id)).all()
+        assert len(jobs) == 1 and jobs[0].status == "FAILED"
+        assert len(docs) == 1 and docs[0].ingestion_status == "FAILED"

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://document-intelligence.local/schemas/entities.schema.json",
+  "title": "CoreEntitiesAndEnums",
+  "description": "Registry of the 14 core database entities and canonical domain enums.",
+  "type": "object",
+  "properties": {
+    "core_entities": {
+      "type": "array",
+      "const": [
+        "workspaces",
+        "documents",
+        "pages",
+        "document_elements",
+        "chunks",
+        "evidence_records",
+        "embeddings",
+        "document_summaries",
+        "collection_summaries",
+        "claims",
+        "citations",
+        "conflicts",
+        "processing_jobs",
+        "coverage_records"
+      ]
+    }
+  },
+  "$defs": {
+    "ExtractionMethod": {
+      "type": "string",
+      "enum": ["PYMUPDF", "DOCLING", "PADDLEOCR", "OPENPYXL", "CSV_TEXT", "HYBRID"]
+    },
+    "CoverageStatus": {
+      "type": "string",
+      "enum": ["PENDING", "INDEXED", "OCR_APPLIED", "SKIPPED", "FAILED"]
+    },
+    "VerificationStatus": {
+      "type": "string",
+      "enum": ["VERIFIED", "PARTIALLY_SUPPORTED", "UNSUPPORTED", "CONFLICTING"]
+    },
+    "ConflictType": {
+      "type": "string",
+      "enum": ["NUMERIC_MISMATCH", "TEMPORAL_MISMATCH", "POLICY_CONTRADICTION", "ENTITY_DISCREPANCY"]
+    },
+    "ConflictSeverity": {
+      "type": "string",
+      "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+    },
+    "ConflictResolutionStatus": {
+      "type": "string",
+      "enum": ["OPEN", "ACKNOWLEDGED", "RESOLVED_EXPLAINED"]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://document-intelligence.local/api-contracts/jobs.schema.json",
+  "title": "JobsAPI",
+  "description": "Contract for GET /api/v1/jobs/{id}.",
+  "$ref": "../schemas/job_status.schema.json"
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://document-intelligence.local/api-contracts/conflicts.schema.json",
+  "title": "ConflictsAPI",
+  "description": "Contract for GET /api/v1/conflicts/{workspace_id} preserving both conflicting evidence records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workspace_id", "total", "conflicts"],
+  "properties": {
+    "workspace_id": { "type": "string", "format": "uuid" },
+    "total": { "type": "integer", "minimum": 0 },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "conflict_type",
+          "detection_method",
+          "severity",
+          "description",
+          "resolution_status",
+          "evidence_a",
+          "evidence_b",
+          "metadata",
+          "created_at"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "conflict_type": { "type": "string", "enum": ["NUMERIC_MISMATCH", "TEMPORAL_MISMATCH", "POLICY_CONTRADICTION", "ENTITY_DISCREPANCY"] },
+          "detection_method": { "type": "string", "enum": ["DETERMINISTIC", "LLM_SEMANTIC", "HYBRID"] },
+          "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+          "description": { "type": "string" },
+          "resolution_status": { "type": "string", "enum": ["OPEN", "ACKNOWLEDGED", "RESOLVED_EXPLAINED"] },
+          "evidence_a": { "$ref": "../schemas/evidence_record.schema.json" },
+          "evidence_b": { "$ref": "../schemas/evidence_record.schema.json" },
+          "metadata": { "type": "object", "additionalProperties": true },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

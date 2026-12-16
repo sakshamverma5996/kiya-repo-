@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://document-intelligence.local/api-contracts/evaluations.schema.json",
+  "title": "EvaluationsAPI",
+  "description": "Contract for GET /api/v1/evaluations/{id} reporting real executed baseline RAG vs. Evidence-First metrics.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evaluation_id",
+    "workspace_id",
+    "integrity_mode",
+    "executed",
+    "generated_at",
+    "dataset_summary",
+    "baseline_rag_metrics",
+    "evidence_first_metrics",
+    "performance_benchmarks"
+  ],
+  "properties": {
+    "evaluation_id": { "type": "string", "minLength": 1 },
+    "workspace_id": { "type": "string", "format": "uuid" },
+    "integrity_mode": { "type": "string" },
+    "executed": { "type": "boolean", "const": true },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "dataset_summary": {
+      "type": "object",
+      "required": ["document_count", "total_pages", "question_count"],
+      "properties": {
+        "document_count": { "type": "integer", "minimum": 1 },
+        "total_pages": { "type": "integer", "minimum": 1 },
+        "question_count": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": true
+    },
+    "baseline_rag_metrics": {
+      "type": "object",
+      "required": ["citation_precision", "claim_support_rate", "conflict_recall"],
+      "properties": {
+        "citation_precision": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "claim_support_rate": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "conflict_recall": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      },
+      "additionalProperties": true
+    },
+    "evidence_first_metrics": {
+      "type": "object",
+      "required": ["citation_precision", "claim_support_rate", "conflict_recall", "coverage_percentage"],
+      "properties": {
+        "citation_precision": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "claim_support_rate": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "conflict_recall": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "coverage_percentage": { "type": "number", "minimum": 0.0, "maximum": 100.0 }
+      },
+      "additionalProperties": true
+    },
+    "performance_benchmarks": {
+      "type": "object",
+      "required": ["qa_p95_ms", "summarization_total_ms"],
+      "properties": {
+        "qa_p95_ms": { "type": "number", "minimum": 0.0 },
+        "summarization_total_ms": { "type": "number", "minimum": 0.0 },
+        "ingestion_1000p_ms": { "type": ["number", "null"], "minimum": 0.0 }
+      },
+      "additionalProperties": true
+    }
+  }
+}

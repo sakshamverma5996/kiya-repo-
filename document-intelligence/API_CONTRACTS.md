@@ -1,0 +1,150 @@
+# API_CONTRACTS.md — REST API Specification (`/api/v1`)
+
+**Base Path**: `/api/v1`
+**Content-Type**: `application/json` (except `POST /api/v1/documents/upload` which uses `multipart/form-data`)
+**Schema Source of Truth**: `document-intelligence/shared/api-contracts/*.schema.json` and `document-intelligence/shared/schemas/*.schema.json`
+
+---
+
+## 1. Standard Error Format & HTTP Status Codes
+
+All non-2xx responses MUST return the canonical error envelope (`shared/schemas/error_response.schema.json`):
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Human-readable description of the error.",
+    "details": [
+      {
+        "field": "workspace_id",
+        "issue": "Must be a valid UUID."
+      }
+    ],
+    "request_id": "req_8f92c1b0",
+    "timestamp": "2026-12-16T11:05:00Z"
+  }
+}
+```
+
+| HTTP Status | Error Code | Usage |
+|---|---|---|
+| `400` | `BAD_REQUEST` | Malformed multipart payload, unsupported MIME/extension |
+| `404` | `NOT_FOUND` | Workspace, document, job, summary, citation, or evaluation ID not found |
+| `409` | `CONFLICT` | Duplicate document checksum in workspace (unless `allow_duplicate=true`) |
+| `413` | `PAYLOAD_TOO_LARGE` | File exceeds `MAX_UPLOAD_FILE_MB` |
+| `422` | `VALIDATION_ERROR` | Pydantic / schema validation failure |
+| `429` | `RATE_LIMITED` | Upstream LLM or API rate limit exceeded |
+| `500` | `INTERNAL_ERROR` | Unhandled server error (never leaks stack traces or env secrets) |
+| `503` | `DEPENDENCY_UNAVAILABLE` | PostgreSQL, Redis, storage, or LLM provider unreachable |
+
+---
+
+## 2. Canonical Job States (`processing_jobs`)
+
+- **Allowed `status` values**: `QUEUED`, `RUNNING`, `PARTIAL_SUCCESS`, `COMPLETED`, `FAILED`, `CANCELLED`
+- **Allowed `current_stage` values**: `UPLOADED`, `PARSING`, `OCR`, `EVIDENCE_EXTRACTION`, `INDEXING`, `SUMMARIZING`, `VERIFYING`, `DONE`
+- **Transitions**: `QUEUED -> RUNNING -> (COMPLETED | PARTIAL_SUCCESS | FAILED | CANCELLED)`
+
+---
+
+## 3. Initial 11 Endpoints
+
+### 3.1 `POST /api/v1/workspaces`
+Create a document workspace.
+- **Request (`application/json`)**:
+  - `name` (`string`, required, 1–255 chars)
+  - `description` (`string | null`, optional, max 2000 chars)
+  - `config` (`object`, optional: `embedding_model`, `llm_model`, `ocr_mode` in `["auto","always","never"]`)
+- **Response (`201 Created`)**: `{ "id": uuid, "name": str, "description": str|null, "status": "ACTIVE", "config": {...}, "created_at": iso8601, "updated_at": iso8601 }`
+
+### 3.2 `POST /api/v1/documents/upload`
+Upload one or more heterogeneous documents (`pdf`, `docx`, `xlsx`, `csv`, `txt`, `png`, `jpg`, `jpeg`, `tiff`) into a workspace and enqueue async ingestion.
+- **Request (`multipart/form-data`)**:
+  - `workspace_id` (`uuid`, required)
+  - `files` (`file[]`, required, 1–50 files per request, each `<= MAX_UPLOAD_FILE_MB`)
+  - `force_ocr` (`boolean`, optional, default `false`)
+- **Validation**: Verify magic bytes + extension match allowed set; compute SHA-256 checksum; persist raw file before queueing Celery ingestion job.
+- **Response (`202 Accepted`)**:
+  ```json
+  {
+    "workspace_id": "uuid",
+    "documents": [
+      {
+        "document_id": "uuid",
+        "filename": "annual_report.pdf",
+        "mime_type": "application/pdf",
+        "file_size_bytes": 4192000,
+        "sha256_checksum": "...",
+        "ingestion_status": "PENDING",
+        "job_id": "uuid"
+      }
+    ]
+  }
+  ```
+
+### 3.3 `GET /api/v1/documents/{id}`
+Retrieve document metadata, ingestion status, and page-level summary list.
+- **Path Param**: `id` (`uuid`)
+- **Query Params**: `include_pages` (`bool`, default `true`), `page_offset` (`int >= 0`, default `0`), `page_limit` (`int 1..200`, default `50`)
+- **Response (`200 OK`)**: Document metadata + `pages[]` (`page_number`, `sheet_name`, `extraction_method`, `width`, `height`, `rendered_image_url`, `ocr_confidence`, `element_count`).
+
+### 3.4 `GET /api/v1/jobs/{id}`
+Poll asynchronous ingestion, summarization, conflict scan, or evaluation job progress.
+- **Path Param**: `id` (`uuid`)
+- **Response (`200 OK`)**: `{ "id": uuid, "workspace_id": uuid, "document_id": uuid|null, "job_type": str, "status": str, "current_stage": str, "progress_percent": float, "total_units": int, "processed_units": int, "failed_units": int, "error_details": object|null, "started_at": iso8601|null, "completed_at": iso8601|null, "created_at": iso8601 }`
+
+### 3.5 `GET /api/v1/workspaces/{id}/coverage`
+Return workspace-wide and per-document page coverage manifest (`coverage_records`).
+- **Path Param**: `id` (`uuid`, workspace ID)
+- **Response (`200 OK`)**:
+  - `workspace_id`, `total_documents`, `total_pages`, `indexed_pages`, `ocr_applied_pages`, `skipped_pages`, `failed_pages`, `coverage_percentage` (`0.0..100.0`)
+  - `documents[]`: per-document coverage breakdown + `failed_or_skipped_items[]` (`page_number`, `sheet_name`, `status`, `error_reason`).
+
+### 3.6 `POST /api/v1/summaries/generate`
+Trigger 3-level hierarchical summarization (Page Batch -> Document -> Collection + Coverage Manifest + Claim Verification) for a workspace or subset of documents.
+- **Request (`application/json`)**:
+  - `workspace_id` (`uuid`, required)
+  - `document_ids` (`uuid[] | null`, optional — defaults to all indexed documents in workspace)
+  - `title` (`string`, optional, default `"Collection Summary"`)
+  - `include_conflicts` (`boolean`, default `true`)
+  - `strict_verification` (`boolean`, default `true`)
+- **Validation**: Fails with `422` if workspace has zero indexed pages.
+- **Response (`202 Accepted`)**: `{ "summary_id": uuid, "job_id": uuid, "status": "QUEUED" }`
+
+### 3.7 `GET /api/v1/summaries/{id}`
+Retrieve a generated Level 3 `collection_summaries` record along with Level 2 `document_summaries`, verified `claims`, `citations`, and `coverage_manifest`.
+- **Path Param**: `id` (`uuid`, `collection_summaries.id`)
+- **Response (`200 OK`)**: Full hierarchical summary object, `coverage_manifest`, `document_summaries[]`, and `claims[]` (each with `verification_status` and `citations[]`).
+
+### 3.8 `POST /api/v1/questions/ask`
+Execute evidence-first hybrid retrieval (PostgreSQL FTS + pgvector -> RRF -> cross-encoder rerank), generate grounded response, verify every claim against source pages, and return structured claims + citations.
+- **Request (`application/json`)**:
+  - `workspace_id` (`uuid`, required)
+  - `question` (`string`, required, 3–2000 chars)
+  - `document_ids` (`uuid[] | null`, optional scope filter)
+  - `top_k` (`int`, optional, `1..30`, default `10`)
+  - `strict_verification` (`boolean`, optional, default `true`)
+- **Response (`200 OK`)**:
+  - `query_id` (`uuid`), `workspace_id` (`uuid`), `question` (`str`)
+  - `answer_text` (`str`)
+  - `insufficient_evidence` (`boolean`) — `true` if no supporting evidence exists (never fabricates citations)
+  - `claims[]`: `{ "claim_id": uuid, "claim_text": str, "verification_status": str, "confidence": float, "citations": [ { "citation_id": uuid, "document_id": uuid, "document_name": str, "page_number": int, "element_id": uuid|null, "evidence_id": uuid|null, "quoted_text": str, "location_metadata": object } ] }`
+  - `related_conflict_ids[]`, `latency_ms` (`int`)
+
+### 3.9 `GET /api/v1/citations/{id}`
+Inspect full provenance for a single citation — exact `document_id`, `page_number`, rendered page image URL, bounding-box/spreadsheet coordinates, linked 14-field `evidence_record`, and surrounding page text context for exact-page PDF viewer highlighting.
+- **Path Param**: `id` (`uuid`, `citations.id`)
+- **Response (`200 OK`)**: Complete citation object + `evidence_record` (14 fields) + `page_context` (`rendered_image_url`, `width`, `height`, `excerpt_window`).
+
+### 3.10 `GET /api/v1/conflicts/{workspace_id}`
+List detected contradictions in a workspace, preserving **both** conflicting `evidence_records` (`evidence_a`, `evidence_b`).
+- **Path Param**: `workspace_id` (`uuid`)
+- **Query Params**: `severity` (`CRITICAL|HIGH|MEDIUM|LOW`), `status` (`OPEN|ACKNOWLEDGED|RESOLVED_EXPLAINED`), `limit` (`1..100`), `offset` (`>=0`)
+- **Response (`200 OK`)**: `{ "workspace_id": uuid, "total": int, "conflicts": [ { "id": uuid, "conflict_type": str, "detection_method": str, "severity": str, "description": str, "resolution_status": str, "evidence_a": <14-field EvidenceRecord>, "evidence_b": <14-field EvidenceRecord>, "metadata": object } ] }`
+
+### 3.11 `GET /api/v1/evaluations/{id}`
+Retrieve benchmark and comparison results (Baseline Chunk-and-Summarize RAG vs. Evidence-First Pipeline) generated by the QA/Evaluation harness.
+- **Path Param**: `id` (`uuid` or run slug `^[a-zA-Z0-9_-]{3,64}$`)
+- **Response (`200 OK`)**: `{ "evaluation_id": str, "workspace_id": uuid, "integrity_mode": str, "generated_at": iso8601, "dataset_summary": {...}, "baseline_rag_metrics": {...}, "evidence_first_metrics": {...}, "performance_benchmarks": { "qa_p95_ms": float, "summarization_total_ms": float, "ingestion_1000p_ms": float|null }, "executed": true }`
+- **Integrity Rule**: Must return `404` if no real executed evaluation artifact exists; never return fabricated or hardcoded metrics.

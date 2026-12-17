@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import random
 import threading
 import time
 import uuid
@@ -15,8 +17,8 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.database import get_sync_session_factory
 from app.services.document.storage import StorageBackend, get_storage_backend
-from app.workers.celery_app import _resolve_sync_session_factory, compute_retry_countdown
 from app.workers.ingestion_runner import (
     COMPLETED_COVERAGE_STATUSES,
     TransientIngestionError,
@@ -93,7 +95,7 @@ class LocalJobManager:
             return session_factory
         if self._default_session_factory is not None:
             return self._default_session_factory
-        return _resolve_sync_session_factory()
+        return get_sync_session_factory()
 
     def _resolve_storage(self, storage: StorageBackend | None = None) -> StorageBackend:
         if storage is not None:
@@ -109,19 +111,26 @@ class LocalJobManager:
         return max(0, int(getattr(settings, "CELERY_TASK_MAX_RETRIES", 3)))
 
     def _compute_backoff_seconds(self, attempt: int) -> float:
-        if self._backoff_base_override is not None or self._backoff_max_override is not None:
-            base = (
-                float(self._backoff_base_override)
-                if self._backoff_base_override is not None
-                else float(getattr(get_settings(), "CELERY_RETRY_BACKOFF_BASE_SECONDS", 5))
-            )
-            cap = (
-                float(self._backoff_max_override)
-                if self._backoff_max_override is not None
-                else float(getattr(get_settings(), "CELERY_RETRY_BACKOFF_MAX_SECONDS", 120))
-            )
-            return min(max(0.0, base) * (2 ** max(0, attempt)), max(0.0, cap))
-        return float(compute_retry_countdown(attempt))
+        settings = get_settings()
+        base = (
+            float(self._backoff_base_override)
+            if self._backoff_base_override is not None
+            else float(getattr(settings, "CELERY_RETRY_BACKOFF_BASE_SECONDS", 5))
+        )
+        cap = (
+            float(self._backoff_max_override)
+            if self._backoff_max_override is not None
+            else float(getattr(settings, "CELERY_RETRY_BACKOFF_MAX_SECONDS", 120))
+        )
+        raw = min(max(0.0, base) * (2 ** max(0, attempt)), max(0.0, cap))
+        if (
+            self._backoff_base_override is None
+            and self._backoff_max_override is None
+            and raw > 1.0
+        ):
+            spread = max(1, int(raw) // 4)
+            raw = min(max(1.0, cap), raw + random.randint(0, spread))
+        return float(raw)
 
     def _cleanup_job(self, job_uuid: UUID) -> None:
         with self._lock:

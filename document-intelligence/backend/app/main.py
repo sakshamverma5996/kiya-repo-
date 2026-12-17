@@ -75,8 +75,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
                 )
                 logger.info("LocalJobManager recovered %s interrupted job(s).", recovered)
         except ImportError:
-            logger.warning(
-                "EXECUTION_MODE=local but app.workers.local_job_manager is unavailable; skipping recovery."
+            logger.exception(
+                "EXECUTION_MODE=local but app.workers.local_job_manager failed to import; skipping recovery."
             )
         except Exception:
             logger.exception("Failed to recover interrupted local jobs on startup.")

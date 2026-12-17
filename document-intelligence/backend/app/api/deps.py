@@ -270,6 +270,7 @@ def _get_local_job_manager() -> Any:
     try:
         from app.workers import local_job_manager as ljm_mod
     except ImportError as exc:
+        logger.exception("Failed to import app.workers.local_job_manager")
         raise DependencyUnavailableError(
             "Local desktop job manager is not available."
         ) from exc

@@ -67,6 +67,7 @@ def main() -> None:
 
     _bootstrap_local_database()
 
+    import app.workers.local_job_manager  # noqa: F401  # ensure PyInstaller bundles desktop worker
     import uvicorn
     from app.main import create_app
 

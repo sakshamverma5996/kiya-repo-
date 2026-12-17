@@ -1,0 +1,74 @@
+name: Windows Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create backend virtualenv and install dependencies
+        shell: pwsh
+        run: |
+          cd document-intelligence\backend
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\pip.exe install -r requirements.txt
+          .\.venv\Scripts\pip.exe install pyinstaller
+
+      - name: Run backend test suite
+        shell: pwsh
+        run: |
+          cd document-intelligence\backend
+          .\.venv\Scripts\pytest.exe -v --ignore=tests/test_postgres_redis_integration.py
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "document-intelligence/frontend/package-lock.json"
+
+      - name: Install frontend dependencies, build, and verify contracts
+        shell: pwsh
+        run: |
+          cd document-intelligence\frontend
+          npm ci
+          npm run build
+          node --test tests/api_client_contract.test.mjs
+
+      - name: Build Windows sidecar and Electron installers
+        shell: pwsh
+        run: |
+          cd document-intelligence
+          .\scripts\build_windows_desktop.ps1
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-intelligence-windows-x64
+          path: |
+            document-intelligence/frontend/release/*-setup-x64.exe
+            document-intelligence/frontend/release/*-portable-x64.exe
+
+      - name: Publish GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            document-intelligence/frontend/release/*-setup-x64.exe
+            document-intelligence/frontend/release/*-portable-x64.exe

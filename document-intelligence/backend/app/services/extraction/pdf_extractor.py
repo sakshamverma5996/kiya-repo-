@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 _LIST_ITEM_RE = re.compile(r"^(?:[\u2022\-\*\u25aa\u25cf]|\(?\d+[\.\)]|\(?[a-zA-Z][\.\)])\s+")
 
 
+class IngestionCancelledError(RuntimeError):
+    """Raised when cooperative cancellation is signalled between extraction batches."""
+
+
 def _read_ingestion_limits(
     batch_pages: int | None,
     max_pages: int | None,
@@ -258,6 +262,8 @@ def extract_pdf(
         None,
     ]
     | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
 ) -> ExtractionResultDTO:
     """Extract 1-indexed pages, pt bboxes, tables, previews, and scanned-page OCR from a PDF."""
     if data is None and file_path is None:
@@ -318,6 +324,10 @@ def extract_pdf(
         failed_count = 0
 
         for batch_start in range(0, total_pages, batch_size):
+            if cancel_check is not None and cancel_check():
+                raise IngestionCancelledError(
+                    f"PDF extraction cancelled before batch starting at page {batch_start + 1}"
+                )
             batch_end = min(batch_start + batch_size, total_pages)
             batch_pages_out: list[ExtractedPageDTO] = []
             batch_cov_out: list[ExtractedCoverageItemDTO] = []
@@ -389,14 +399,17 @@ def extract_pdf(
                         if ocr_png is None:
                             ocr_pix = page.get_pixmap(dpi=200)
                             ocr_png = ocr_pix.tobytes("png")
-                        ocr_page, ocr_cov = adapter.ocr_image_bytes(
-                            image_bytes=ocr_png,
-                            document_id=doc_id_str,
-                            page_number=page_number,
-                            rendered_image_uri=rendered_uri,
-                            width=width,
-                            height=height,
-                        )
+                        ocr_kwargs: dict[str, Any] = {
+                            "image_bytes": ocr_png,
+                            "document_id": doc_id_str,
+                            "page_number": page_number,
+                            "rendered_image_uri": rendered_uri,
+                            "width": width,
+                            "height": height,
+                        }
+                        if vision_ocr_fn is not None:
+                            ocr_kwargs["vision_ocr_fn"] = vision_ocr_fn
+                        ocr_page, ocr_cov = adapter.ocr_image_bytes(**ocr_kwargs)
                         ocr_page.metadata.update(
                             {
                                 "native_char_count": native_char_count,

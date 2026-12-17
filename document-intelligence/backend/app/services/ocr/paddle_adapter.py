@@ -5,6 +5,7 @@ import io
 import os
 import sys
 import uuid
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -135,6 +136,116 @@ class PaddleOCRAdapter:
                 lines.append((polygon, text, conf))
         return lines
 
+    def _run_vision_fallback(
+        self,
+        *,
+        vision_ocr_fn: Callable[[bytes, int], tuple[str, float]],
+        image_bytes: bytes,
+        doc_id_str: str,
+        page_number: int,
+        sheet_name: str | None,
+        rendered_image_uri: str | None,
+        width: float | None,
+        height: float | None,
+    ) -> tuple[ExtractedPageDTO, ExtractedCoverageItemDTO]:
+        from app.schemas.extraction_dto import (
+            BoundingBoxDTO,
+            ExtractedCoverageItemDTO,
+            ExtractedElementDTO,
+            ExtractedPageDTO,
+        )
+
+        try:
+            raw_vision_text, raw_vision_conf = vision_ocr_fn(image_bytes, page_number)
+        except Exception as exc:
+            page = ExtractedPageDTO(
+                page_number=page_number,
+                sheet_name=sheet_name,
+                extraction_method="PADDLEOCR",
+                raw_text="",
+                width=width,
+                height=height,
+                rendered_image_uri=rendered_image_uri,
+                ocr_confidence=None,
+                elements=[],
+                metadata={
+                    "ocr_available": True,
+                    "ocr_engine": "grok_vision",
+                    "vision_fallback": True,
+                    "ocr_error": str(exc),
+                    "lang": self.lang,
+                },
+            )
+            coverage = ExtractedCoverageItemDTO(
+                page_number=page_number,
+                sheet_name=sheet_name,
+                status="FAILED",
+                char_count=0,
+                element_count=0,
+                error_reason=f"Vision OCR fallback failed on page {page_number}: {exc}",
+            )
+            return page, coverage
+
+        cleaned_text = str(raw_vision_text or "").strip()
+        conf = _clamp_confidence(float(raw_vision_conf))
+        bbox = (
+            BoundingBoxDTO(x0=0.0, y0=0.0, x1=float(width), y1=float(height), unit="px")
+            if width is not None and height is not None and width > 0 and height > 0
+            else None
+        )
+
+        elements: list[ExtractedElementDTO] = []
+        if cleaned_text:
+            blocks = [b.strip() for b in cleaned_text.split("\n\n") if b.strip()]
+            if not blocks:
+                blocks = [cleaned_text]
+            for idx, block in enumerate(blocks):
+                elements.append(
+                    ExtractedElementDTO(
+                        element_id=str(uuid.uuid4()),
+                        document_id=doc_id_str,
+                        page_number=page_number,
+                        element_index=idx,
+                        element_type="ocr_block",
+                        content_text=block,
+                        bbox=bbox,
+                        spreadsheet_ref=None,
+                        confidence=conf,
+                        metadata={
+                            "lang": self.lang,
+                            "ocr_engine": "grok_vision",
+                            "vision_fallback": True,
+                        },
+                    )
+                )
+
+        page = ExtractedPageDTO(
+            page_number=page_number,
+            sheet_name=sheet_name,
+            extraction_method="PADDLEOCR",
+            raw_text=cleaned_text,
+            width=width,
+            height=height,
+            rendered_image_uri=rendered_image_uri,
+            ocr_confidence=conf,
+            elements=elements,
+            metadata={
+                "ocr_available": True,
+                "ocr_engine": "grok_vision",
+                "vision_fallback": True,
+                "lang": self.lang,
+            },
+        )
+        coverage = ExtractedCoverageItemDTO(
+            page_number=page_number,
+            sheet_name=sheet_name,
+            status="OCR_APPLIED" if cleaned_text else "SKIPPED",
+            char_count=len(cleaned_text),
+            element_count=len(elements),
+            error_reason=None if cleaned_text else "Vision OCR returned no extractable text",
+        )
+        return page, coverage
+
     def ocr_image_bytes(
         self,
         image_bytes: bytes,
@@ -144,6 +255,8 @@ class PaddleOCRAdapter:
         rendered_image_uri: str | None = None,
         width: float | None = None,
         height: float | None = None,
+        *,
+        vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
     ) -> tuple[ExtractedPageDTO, ExtractedCoverageItemDTO]:
         from app.schemas.extraction_dto import (
             BoundingBoxDTO,
@@ -159,6 +272,17 @@ class PaddleOCRAdapter:
             height = height if height is not None else det_h
 
         if not is_paddleocr_available():
+            if vision_ocr_fn is not None:
+                return self._run_vision_fallback(
+                    vision_ocr_fn=vision_ocr_fn,
+                    image_bytes=image_bytes,
+                    doc_id_str=doc_id_str,
+                    page_number=page_number,
+                    sheet_name=sheet_name,
+                    rendered_image_uri=rendered_image_uri,
+                    width=width,
+                    height=height,
+                )
             page = ExtractedPageDTO(
                 page_number=page_number,
                 sheet_name=sheet_name,
@@ -184,6 +308,17 @@ class PaddleOCRAdapter:
         try:
             ocr_lines = self._run_raw_ocr(image_bytes)
         except ImportError:
+            if vision_ocr_fn is not None:
+                return self._run_vision_fallback(
+                    vision_ocr_fn=vision_ocr_fn,
+                    image_bytes=image_bytes,
+                    doc_id_str=doc_id_str,
+                    page_number=page_number,
+                    sheet_name=sheet_name,
+                    rendered_image_uri=rendered_image_uri,
+                    width=width,
+                    height=height,
+                )
             page = ExtractedPageDTO(
                 page_number=page_number,
                 sheet_name=sheet_name,
@@ -286,6 +421,8 @@ class PaddleOCRAdapter:
         detected_mime_type: str,
         detected_extension: str,
         storage: StorageBackend | None = None,
+        *,
+        vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
     ) -> ExtractionResultDTO:
         from app.schemas.extraction_dto import ExtractionResultDTO
 
@@ -302,6 +439,7 @@ class PaddleOCRAdapter:
             document_id=doc_id_str,
             page_number=1,
             rendered_image_uri=rendered_uri,
+            vision_ocr_fn=vision_ocr_fn,
         )
         warnings: list[str] = []
         if coverage.status == "FAILED" and coverage.error_reason:

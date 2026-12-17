@@ -9,12 +9,17 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
-# Node / Frontend
+# Node / Frontend / Electron Packaging
 node_modules/
 dist/
 build/
 .vite/
 coverage/
+document-intelligence/frontend/release/
+document-intelligence/backend/*.spec
+*.db
+*.db-wal
+*.db-shm
 
 # Environment & Secrets
 .env

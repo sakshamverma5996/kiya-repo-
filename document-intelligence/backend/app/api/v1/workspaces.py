@@ -4,7 +4,7 @@ from collections import defaultdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
@@ -15,10 +15,50 @@ from app.schemas.workspaces import (
     DocumentCoverageItemDTO,
     FailedOrSkippedItemDTO,
     WorkspaceCoverageResponse,
+    WorkspaceListItemDTO,
+    WorkspaceListResponse,
     WorkspaceResponse,
 )
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+
+
+@router.get(
+    "",
+    response_model=WorkspaceListResponse,
+    status_code=200,
+    summary="List all workspaces",
+)
+async def list_workspaces(
+    db: AsyncSession = Depends(get_db_session),
+) -> WorkspaceListResponse:
+    """Return all workspaces with document count and total page count."""
+    stmt = (
+        select(
+            Workspace,
+            func.count(Document.id).label("document_count"),
+            func.coalesce(func.sum(Document.page_count), 0).label("total_pages"),
+        )
+        .outerjoin(Document, Document.workspace_id == Workspace.id)
+        .group_by(Workspace.id)
+        .order_by(Workspace.updated_at.desc(), Workspace.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        WorkspaceListItemDTO(
+            id=ws.id,
+            name=ws.name,
+            description=ws.description,
+            status=ws.status,  # type: ignore[arg-type]
+            config=ws.config,
+            created_at=ws.created_at,
+            updated_at=ws.updated_at,
+            document_count=int(doc_count or 0),
+            total_pages=int(total_pages or 0),
+        )
+        for ws, doc_count, total_pages in rows
+    ]
+    return WorkspaceListResponse(workspaces=items)
 
 
 @router.post(

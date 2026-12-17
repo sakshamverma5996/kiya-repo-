@@ -156,6 +156,24 @@ def _error_response(
     )
 
 
+def make_error_response(
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    request: Request,
+    details: list[dict[str, Any]] | None = None,
+) -> JSONResponse:
+    """Public helper to emit a canonical error envelope JSONResponse from middlewares."""
+    return _error_response(
+        status_code=status_code,
+        code=code,
+        message=message,
+        request=request,
+        details=details,
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers enforcing the canonical API error envelope."""
 

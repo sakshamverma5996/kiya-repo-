@@ -5,6 +5,8 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import inspect
 import logging
+from pathlib import Path
+import shutil
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.database import get_async_db, get_sync_session_factory
 from app.core.errors import BadRequestError, DependencyUnavailableError, NotFoundError
+from app.models.base import utc_now
+from app.models.entities import ProcessingJob
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +205,46 @@ async def delete_storage_uri(storage_uri: str) -> None:
     await _maybe_await(deleter(storage_uri))
 
 
+async def delete_document_storage_artifacts(
+    *,
+    workspace_id: UUID,
+    document_id: UUID,
+    storage_uri: str | None,
+    page_image_uris: list[str],
+) -> None:
+    """Best-effort cleanup of original document, rendered pages, and local document folder."""
+    if storage_uri:
+        try:
+            await delete_storage_uri(storage_uri)
+        except Exception:
+            logger.warning("Failed deleting document storage URI for %s", document_id)
+
+    for uri in page_image_uris:
+        if uri:
+            try:
+                await delete_storage_uri(uri)
+            except Exception:
+                logger.warning("Failed deleting page image URI for %s", document_id)
+
+    backend = get_storage_backend_instance()
+    base_dir = getattr(backend, "base_dir", None)
+    if base_dir is not None:
+        resolved_base = Path(base_dir).resolve()
+        ws_str = str(workspace_id)
+        doc_str = str(document_id)
+        for rel in (
+            Path("workspaces") / ws_str / "documents" / doc_str,
+            Path("workspaces") / ws_str / doc_str,
+        ):
+            candidate = (resolved_base / rel).resolve()
+            try:
+                candidate.relative_to(resolved_base)
+            except ValueError:
+                continue
+            if candidate != resolved_base and candidate.is_dir():
+                shutil.rmtree(candidate, ignore_errors=True)
+
+
 async def read_storage_bytes(storage_uri: str) -> bytes:
     """Load bytes from Agent 2's storage backend, mapping missing objects to 404."""
     backend = get_storage_backend_instance()
@@ -222,34 +266,101 @@ async def read_storage_bytes(storage_uri: str) -> bytes:
     return bytes(data)
 
 
+def _get_local_job_manager() -> Any:
+    try:
+        from app.workers import local_job_manager as ljm_mod
+    except ImportError as exc:
+        raise DependencyUnavailableError(
+            "Local desktop job manager is not available."
+        ) from exc
+
+    if hasattr(ljm_mod, "get_local_job_manager"):
+        return ljm_mod.get_local_job_manager()
+    if hasattr(ljm_mod, "LocalJobManager"):
+        return ljm_mod.LocalJobManager()
+    raise DependencyUnavailableError("Local desktop job manager factory is missing.")
+
+
+def _build_optional_vision_ocr_fn() -> Any | None:
+    """Return a Grok Vision OCR callback only when PaddleOCR is absent and an API key is set."""
+    try:
+        from app.ai_providers.grok_provider import GrokProvider
+        from app.ai_providers.provider_config import CredentialStore
+        from app.services.ocr.paddle_adapter import is_paddleocr_available
+    except ImportError:
+        return None
+
+    if is_paddleocr_available():
+        return None
+
+    if not CredentialStore().get_api_key():
+        return None
+
+    def _vision_ocr(image_bytes: bytes, page_number: int) -> tuple[str, float]:
+        provider = GrokProvider()
+        text, confidence, _usage = asyncio.run(
+            provider.extract_text_from_image(image_bytes, page_number=page_number)
+        )
+        return text, confidence
+
+    return _vision_ocr
+
+
 async def dispatch_document_ingestion(
     *,
     document_id: UUID,
     job_id: UUID,
     workspace_id: UUID,
     force_ocr: bool = False,
-) -> None:
-    """Invoke Agent 2's in-process ingestion runner inside FastAPI BackgroundTasks."""
+    allow_reprocess: bool = False,
+) -> str | None:
+    """Dispatch ingestion via LocalJobManager (`local`) or in-process `ingestion_runner`."""
+    settings = get_settings()
+    vision_ocr_fn = _build_optional_vision_ocr_fn()
+
+    if settings.EXECUTION_MODE == "local":
+        manager = _get_local_job_manager()
+        enqueue_fn = getattr(manager, "enqueue_ingestion", None)
+        if enqueue_fn is None:
+            raise DependencyUnavailableError(
+                "LocalJobManager.enqueue_ingestion is not configured."
+            )
+        sig = inspect.signature(enqueue_fn)
+        candidates: dict[str, Any] = {
+            "document_id": document_id,
+            "job_id": job_id,
+            "workspace_id": workspace_id,
+            "force_ocr": force_ocr,
+            "allow_reprocess": allow_reprocess,
+            "session_factory": get_sync_session_factory(),
+            "storage": get_storage_backend_instance(),
+            "vision_ocr_fn": vision_ocr_fn,
+        }
+        kwargs = {k: v for k, v in candidates.items() if k in sig.parameters}
+        result = await _maybe_await(enqueue_fn(**kwargs))
+        return str(result) if result is not None else None
+
     try:
         from app.workers import ingestion_runner
     except ImportError:
         logger.exception("Ingestion runner module unavailable for document %s", document_id)
-        return
+        return None
 
     runner_fn = getattr(ingestion_runner, "run_document_ingestion", None)
     if runner_fn is None:
         logger.error("run_document_ingestion missing from app.workers.ingestion_runner")
-        return
+        return None
 
     try:
         sig = inspect.signature(runner_fn)
-        candidates: dict[str, Any] = {
+        candidates = {
             "document_id": document_id,
             "job_id": job_id,
             "workspace_id": workspace_id,
             "session_factory": get_sync_session_factory(),
             "storage": get_storage_backend_instance(),
             "force_ocr": force_ocr,
+            "vision_ocr_fn": vision_ocr_fn,
         }
         kwargs = {k: v for k, v in candidates.items() if k in sig.parameters}
         if inspect.iscoroutinefunction(runner_fn):
@@ -258,3 +369,66 @@ async def dispatch_document_ingestion(
             await asyncio.to_thread(runner_fn, **kwargs)
     except Exception:
         logger.exception("In-process document ingestion failed for document %s", document_id)
+    return None
+
+
+async def cancel_processing_job(
+    *,
+    job_id: UUID,
+    db: AsyncSession,
+) -> tuple[str, bool]:
+    """Cancel a QUEUED or RUNNING processing job across execution modes."""
+    job = await db.get(ProcessingJob, job_id)
+    if job is None:
+        raise NotFoundError(f"Processing job {job_id} not found.")
+
+    terminal_statuses = {"COMPLETED", "PARTIAL_SUCCESS", "FAILED", "CANCELLED"}
+    if job.status in terminal_statuses:
+        return job.status, False
+
+    settings = get_settings()
+    cancelled = False
+
+    if settings.EXECUTION_MODE == "local":
+        try:
+            manager = _get_local_job_manager()
+            cancel_fn = getattr(manager, "cancel_job", None)
+            if cancel_fn is not None:
+                sig = inspect.signature(cancel_fn)
+                kwargs: dict[str, Any] = {}
+                if "session_factory" in sig.parameters:
+                    kwargs["session_factory"] = get_sync_session_factory()
+                cancelled = bool(await _maybe_await(cancel_fn(job_id, **kwargs)))
+        except DependencyUnavailableError:
+            cancelled = False
+
+        await db.refresh(job)
+        if job.status == "CANCELLED":
+            return job.status, True
+        if job.status == "QUEUED":
+            job.status = "CANCELLED"
+            job.current_stage = "DONE"
+            job.completed_at = utc_now()
+            await db.commit()
+            await db.refresh(job)
+            return job.status, True
+        return job.status, cancelled
+
+    if settings.EXECUTION_MODE == "celery" and job.celery_task_id:
+        try:
+            from app.workers.celery_app import celery_app
+
+            if celery_app is not None and hasattr(celery_app, "control"):
+                celery_app.control.revoke(job.celery_task_id, terminate=False)
+        except Exception:
+            logger.warning("Best-effort Celery revoke failed for job %s", job_id)
+
+    if job.status in {"QUEUED", "RUNNING"}:
+        job.status = "CANCELLED"
+        job.current_stage = "DONE"
+        job.completed_at = utc_now()
+        await db.commit()
+        await db.refresh(job)
+        cancelled = True
+
+    return job.status, cancelled

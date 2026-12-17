@@ -41,6 +41,20 @@ def _format_cell_value(value: Any) -> str:
     return str(value).strip()
 
 
+def _decode_csv_bytes(data: bytes) -> tuple[str, str]:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16"), "utf-16"
+        except UnicodeDecodeError:
+            pass
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return data.decode(encoding), encoding
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace"), "utf-8-replace"
+
+
 def _detect_csv_delimiter(sample: str) -> str:
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
@@ -169,7 +183,11 @@ def extract_xlsx(
                         col_letter = _col_index_to_letter(col_idx)
                         cell_range = f"{sheet_name}!{col_letter}{row_index_val(row_idx)}"
                         col_header = None if is_header_row else headers.get(col_idx)
-                        cell_meta: dict[str, Any] = {"is_header": is_header_row}
+                        cell_meta: dict[str, Any] = {
+                            "is_header": is_header_row,
+                            "sheet_name": sheet_name,
+                            "cell_ref": cell_range,
+                        }
                         if formula_uncached:
                             cell_meta["formula_uncached"] = True
 
@@ -232,7 +250,11 @@ def extract_xlsx(
                     )
                     el_idx += 1
 
-                raw_text = "\n".join(row_lines)
+                raw_text = (
+                    f"Sheet: {sheet_name}\n" + "\n".join(row_lines)
+                    if row_lines
+                    else ""
+                )
                 pages_out.append(
                     ExtractedPageDTO(
                         page_number=page_num,
@@ -341,7 +363,7 @@ def extract_csv(
     doc_id_str = str(UUID(str(document_id)))
     group_size = max(1, int(rows_per_page))
 
-    decoded = data.decode("utf-8-sig")
+    decoded, used_encoding = _decode_csv_bytes(data)
     non_empty_lines = [line for line in decoded.splitlines() if line.strip()]
     if not non_empty_lines:
         empty_page = ExtractedPageDTO(
@@ -519,6 +541,7 @@ def extract_csv(
                 metadata={
                     "logical_page": True,
                     "delimiter": delimiter,
+                    "encoding": used_encoding,
                     "row_start": row_batch[0][0],
                     "row_end": row_batch[-1][0],
                     "headers": headers,

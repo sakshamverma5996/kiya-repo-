@@ -2,11 +2,16 @@
 
 from app.models.base import Base
 from app.models.entities import (
+    AIRemoteFile,
+    AIUsageLog,
+    AppSetting,
     Chunk,
     Citation,
     Claim,
     CollectionSummary,
     Conflict,
+    Conversation,
+    ConversationMessage,
     CoverageRecord,
     Document,
     DocumentElement,
@@ -34,4 +39,9 @@ __all__ = [
     "Conflict",
     "ProcessingJob",
     "CoverageRecord",
+    "AIRemoteFile",
+    "AIUsageLog",
+    "Conversation",
+    "ConversationMessage",
+    "AppSetting",
 ]

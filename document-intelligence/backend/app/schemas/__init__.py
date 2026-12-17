@@ -2,8 +2,17 @@
 
 from app.schemas.common import ErrorDetailDTO, ErrorPayloadDTO, ErrorResponseDTO
 from app.schemas.documents import (
+    DeleteDocumentResponse,
     DocumentDetailResponse,
+    DocumentElementDTO,
+    DocumentLibraryItemDTO,
+    DocumentListResponse,
+    DocumentPageDetailResponse,
     DocumentPageSummaryDTO,
+    DocumentSearchMatchDTO,
+    DocumentSearchResponse,
+    RemoteFileFailureDTO,
+    RemoteFilesCleanupResponse,
     UploadDocumentsResponse,
     UploadedDocumentItemDTO,
 )
@@ -16,13 +25,38 @@ from app.schemas.extraction_dto import (
     SpreadsheetRefDTO,
 )
 from app.schemas.health import DependencyCheck, HealthResponse, ReadinessChecks, ReadinessResponse
-from app.schemas.jobs import ProcessingJobStatusResponse
+from app.schemas.intelligence import (
+    AIUsageSummaryDTO,
+    AskQuestionRequest,
+    AskQuestionResponse,
+    CompareWorkspaceRequest,
+    CompareWorkspaceResponse,
+    ConflictsListResponse,
+    ConversationDetailResponse,
+    ConversationListResponse,
+    ConversationMessageDTO,
+    ConversationSummaryDTO,
+    GenerateSummaryRequest,
+    SummaryDetailResponse,
+    SummaryListResponse,
+    VerifiedCitationDTO,
+)
+from app.schemas.jobs import CancelJobResponse, JobListResponse, ProcessingJobStatusResponse
+from app.schemas.settings import (
+    SettingsResponse,
+    TestGrokRequest,
+    TestGrokResponse,
+    UpdateSettingsRequest,
+    UsageTotalsDTO,
+)
 from app.schemas.workspaces import (
     CreateWorkspaceRequest,
     DocumentCoverageItemDTO,
     FailedOrSkippedItemDTO,
     WorkspaceConfigDTO,
     WorkspaceCoverageResponse,
+    WorkspaceListItemDTO,
+    WorkspaceListResponse,
     WorkspaceResponse,
 )
 
@@ -43,6 +77,8 @@ __all__ = [
     "WorkspaceConfigDTO",
     "CreateWorkspaceRequest",
     "WorkspaceResponse",
+    "WorkspaceListItemDTO",
+    "WorkspaceListResponse",
     "FailedOrSkippedItemDTO",
     "DocumentCoverageItemDTO",
     "WorkspaceCoverageResponse",
@@ -50,5 +86,35 @@ __all__ = [
     "UploadDocumentsResponse",
     "DocumentPageSummaryDTO",
     "DocumentDetailResponse",
+    "DocumentLibraryItemDTO",
+    "DocumentListResponse",
+    "DocumentElementDTO",
+    "DocumentPageDetailResponse",
+    "DocumentSearchMatchDTO",
+    "DocumentSearchResponse",
+    "RemoteFileFailureDTO",
+    "DeleteDocumentResponse",
+    "RemoteFilesCleanupResponse",
     "ProcessingJobStatusResponse",
+    "JobListResponse",
+    "CancelJobResponse",
+    "UsageTotalsDTO",
+    "SettingsResponse",
+    "UpdateSettingsRequest",
+    "TestGrokRequest",
+    "TestGrokResponse",
+    "VerifiedCitationDTO",
+    "AIUsageSummaryDTO",
+    "GenerateSummaryRequest",
+    "SummaryDetailResponse",
+    "SummaryListResponse",
+    "AskQuestionRequest",
+    "AskQuestionResponse",
+    "ConversationMessageDTO",
+    "ConversationSummaryDTO",
+    "ConversationListResponse",
+    "ConversationDetailResponse",
+    "CompareWorkspaceRequest",
+    "CompareWorkspaceResponse",
+    "ConflictsListResponse",
 ]

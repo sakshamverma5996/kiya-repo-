@@ -8,7 +8,7 @@ from uuid import UUID
 from app.services.document.router import UnsupportedFormatError, detect_document_format
 from app.services.document.storage import StorageBackend
 from app.services.extraction.docx_extractor import extract_docx
-from app.services.extraction.pdf_extractor import extract_pdf
+from app.services.extraction.pdf_extractor import IngestionCancelledError, extract_pdf
 from app.services.extraction.text_extractor import extract_text
 from app.services.ocr.paddle_adapter import PaddleOCRAdapter
 from app.services.tables.spreadsheet_extractor import extract_csv, extract_xlsx
@@ -82,7 +82,11 @@ class DocumentProcessingPipeline:
             None,
         ]
         | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+        vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
     ) -> ExtractionResultDTO:
+        if cancel_check is not None and cancel_check():
+            raise IngestionCancelledError("Document processing cancelled before start")
         if data is None and file_path is None:
             raise ValueError("Either data or file_path must be provided")
 
@@ -125,6 +129,8 @@ class DocumentProcessingPipeline:
                 skip_pages=skip_pages,
                 progress_callback=progress_callback,
                 batch_callback=batch_callback,
+                cancel_check=cancel_check,
+                vision_ocr_fn=vision_ocr_fn,
             )
         elif detected_ext == "docx":
             result = extract_docx(
@@ -151,14 +157,17 @@ class DocumentProcessingPipeline:
                 data=data,
             )
         elif detected_ext in {"png", "jpg", "jpeg", "tiff"}:
-            result = self.ocr_adapter.extract_image_document(
-                workspace_id=workspace_id,
-                document_id=document_id,
-                image_bytes=data,
-                detected_mime_type=detected_mime,
-                detected_extension=detected_ext,
-                storage=storage,
-            )
+            img_kwargs: dict[str, Any] = {
+                "workspace_id": workspace_id,
+                "document_id": document_id,
+                "image_bytes": data,
+                "detected_mime_type": detected_mime,
+                "detected_extension": detected_ext,
+                "storage": storage,
+            }
+            if vision_ocr_fn is not None:
+                img_kwargs["vision_ocr_fn"] = vision_ocr_fn
+            result = self.ocr_adapter.extract_image_document(**img_kwargs)
         else:
             raise UnsupportedFormatError(f"Unsupported detected extension: {detected_ext!r}")
 

@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.services.document.pipeline import DocumentProcessingPipeline
 from app.services.document.router import UnsupportedFormatError
 from app.services.document.storage import StorageBackend
+from app.services.extraction.pdf_extractor import IngestionCancelledError
 from app.workers.job_state import (
     NON_RETRYABLE_TERMINAL_STATUSES,
     InvalidJobStateTransitionError,
@@ -579,6 +580,19 @@ def _build_failure_details(
     }
 
 
+def _build_cancel_details(
+    *,
+    remaining_pages: int,
+    failed_pages: list[int],
+) -> dict[str, Any]:
+    return {
+        "message": "Document ingestion cancelled",
+        "cancelled": True,
+        "remaining_pages": remaining_pages,
+        "failed_pages": failed_pages,
+    }
+
+
 def _run_sync_session(
     session_factory: Callable[[], Any],
     doc_uuid: UUID,
@@ -590,6 +604,8 @@ def _run_sync_session(
     retry_count: int = 0,
     allow_reprocess: bool = False,
     raise_on_transient: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
+    vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
 ) -> None:
     from sqlalchemy import delete, select
 
@@ -699,6 +715,9 @@ def _run_sync_session(
         pipeline = DocumentProcessingPipeline()
 
         try:
+            if cancel_check is not None and cancel_check():
+                raise IngestionCancelledError("Ingestion cancelled before extraction")
+
             local_path = storage.resolve_local_path(document.storage_uri)
             raw_bytes: bytes | None = None
             if local_path is None:
@@ -754,6 +773,8 @@ def _run_sync_session(
                 batch_pages=batch_size,
                 skip_pages=completed_pages or None,
                 batch_callback=_on_batch,
+                cancel_check=cancel_check,
+                vision_ocr_fn=vision_ocr_fn,
             )
 
             if result.warnings:
@@ -763,6 +784,10 @@ def _run_sync_session(
             if result.pages or result.coverage_items:
                 total_items = max(result.total_units, len(result.pages), len(result.coverage_items))
                 for start_idx in range(0, max(len(result.pages), len(result.coverage_items)), batch_size):
+                    if cancel_check is not None and cancel_check():
+                        raise IngestionCancelledError(
+                            "Ingestion cancelled between persistence batches"
+                        )
                     end_idx = start_idx + batch_size
                     chunk_pages = [
                         p for p in result.pages[start_idx:end_idx]
@@ -836,6 +861,50 @@ def _run_sync_session(
                 retry_count=retry_count,
                 duration_ms=(time.monotonic() - started_monotonic) * 1000.0,
             )
+        except IngestionCancelledError:
+            session.rollback()
+            job = session.get(ProcessingJob, job_uuid)
+            document = session.get(Document, doc_uuid)
+
+            committed_cov = list(
+                session.scalars(
+                    select(CoverageRecord).where(CoverageRecord.document_id == doc_uuid)
+                ).all()
+            )
+            done_ok = sum(1 for r in committed_cov if r.status in COMPLETED_COVERAGE_STATUSES)
+            failed_rows = [r for r in committed_cov if r.status == "FAILED"]
+            expected_total = max(
+                document.page_count if document else 0, done_ok + len(failed_rows)
+            )
+            remaining = max(0, expected_total - (done_ok + len(failed_rows)))
+
+            if job is not None and job.status not in NON_RETRYABLE_TERMINAL_STATUSES:
+                transition_job_state(
+                    job,
+                    "CANCELLED",
+                    current_stage="DONE",
+                    total_units=expected_total,
+                    processed_units=done_ok,
+                    failed_units=len(failed_rows),
+                    error_details=_build_cancel_details(
+                        remaining_pages=remaining,
+                        failed_pages=sorted(r.page_number for r in failed_rows),
+                    ),
+                )
+            if document is not None:
+                document.ingestion_status = "FAILED"
+            session.commit()
+            _log_ingestion_event(
+                logging.INFO,
+                "Document ingestion cancelled",
+                job_id=job_uuid,
+                document_id=doc_uuid,
+                task_id=task_id,
+                stage="CANCELLED",
+                retry_count=retry_count,
+                duration_ms=(time.monotonic() - started_monotonic) * 1000.0,
+            )
+            return
         except Exception as exc:
             classified = classify_ingestion_exception(exc)
             session.rollback()
@@ -916,6 +985,8 @@ async def _run_async_session(
     retry_count: int = 0,
     allow_reprocess: bool = False,
     raise_on_transient: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
+    vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
 ) -> None:
     from sqlalchemy import delete, select
 
@@ -1009,6 +1080,9 @@ async def _run_async_session(
         }
 
         try:
+            if cancel_check is not None and cancel_check():
+                raise IngestionCancelledError("Ingestion cancelled before extraction")
+
             local_path = storage.resolve_local_path(document.storage_uri)
             raw_bytes: bytes | None = None
             if local_path is None:
@@ -1027,10 +1101,16 @@ async def _run_async_session(
                 claimed_mime=document.mime_type,
                 batch_pages=batch_size,
                 skip_pages=completed_pages or None,
+                cancel_check=cancel_check,
+                vision_ocr_fn=vision_ocr_fn,
             )
 
             total_items = max(result.total_units, len(result.pages), len(result.coverage_items))
             for start_idx in range(0, max(len(result.pages), len(result.coverage_items)), batch_size):
+                if cancel_check is not None and cancel_check():
+                    raise IngestionCancelledError(
+                        "Ingestion cancelled between persistence batches"
+                    )
                 end_idx = start_idx + batch_size
                 chunk_pages = [
                     p for p in result.pages[start_idx:end_idx]
@@ -1106,6 +1186,52 @@ async def _run_async_session(
                 retry_count=retry_count,
                 duration_ms=(time.monotonic() - started_monotonic) * 1000.0,
             )
+        except IngestionCancelledError:
+            await session.rollback()
+            job = await session.get(ProcessingJob, job_uuid)
+            document = await session.get(Document, doc_uuid)
+
+            committed_cov = list(
+                (
+                    await session.scalars(
+                        select(CoverageRecord).where(CoverageRecord.document_id == doc_uuid)
+                    )
+                ).all()
+            )
+            done_ok = sum(1 for r in committed_cov if r.status in COMPLETED_COVERAGE_STATUSES)
+            failed_rows = [r for r in committed_cov if r.status == "FAILED"]
+            expected_total = max(
+                document.page_count if document else 0, done_ok + len(failed_rows)
+            )
+            remaining = max(0, expected_total - (done_ok + len(failed_rows)))
+
+            if job is not None and job.status not in NON_RETRYABLE_TERMINAL_STATUSES:
+                transition_job_state(
+                    job,
+                    "CANCELLED",
+                    current_stage="DONE",
+                    total_units=expected_total,
+                    processed_units=done_ok,
+                    failed_units=len(failed_rows),
+                    error_details=_build_cancel_details(
+                        remaining_pages=remaining,
+                        failed_pages=sorted(r.page_number for r in failed_rows),
+                    ),
+                )
+            if document is not None:
+                document.ingestion_status = "FAILED"
+            await session.commit()
+            _log_ingestion_event(
+                logging.INFO,
+                "Async document ingestion cancelled",
+                job_id=job_uuid,
+                document_id=doc_uuid,
+                task_id=task_id,
+                stage="CANCELLED",
+                retry_count=retry_count,
+                duration_ms=(time.monotonic() - started_monotonic) * 1000.0,
+            )
+            return
         except Exception as exc:
             classified = classify_ingestion_exception(exc)
             await session.rollback()
@@ -1244,6 +1370,8 @@ def run_document_ingestion(
     retry_count: int = 0,
     allow_reprocess: bool = False,
     raise_on_transient: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
+    vision_ocr_fn: Callable[[bytes, int], tuple[str, float]] | None = None,
 ) -> None:
     """Execute document ingestion and persist pages, elements, coverage, and job status."""
     doc_uuid = _to_uuid(document_id)
@@ -1264,6 +1392,8 @@ def run_document_ingestion(
                     retry_count=retry_count,
                     allow_reprocess=allow_reprocess,
                     raise_on_transient=raise_on_transient,
+                    cancel_check=cancel_check,
+                    vision_ocr_fn=vision_ocr_fn,
                 )
             )
         else:
@@ -1282,6 +1412,8 @@ def run_document_ingestion(
                         retry_count=retry_count,
                         allow_reprocess=allow_reprocess,
                         raise_on_transient=raise_on_transient,
+                        cancel_check=cancel_check,
+                        vision_ocr_fn=vision_ocr_fn,
                     ),
                 ).result()
         return
@@ -1296,4 +1428,6 @@ def run_document_ingestion(
         retry_count=retry_count,
         allow_reprocess=allow_reprocess,
         raise_on_transient=raise_on_transient,
+        cancel_check=cancel_check,
+        vision_ocr_fn=vision_ocr_fn,
     )

@@ -124,6 +124,14 @@ class StorageBackend(ABC):
         """Return a validated local filesystem path when backed by local disk, else None."""
         return None
 
+    def delete_document_assets(
+        self,
+        workspace_id: UUID | str,
+        document_id: UUID | str,
+    ) -> int:
+        """Delete all stored objects for a document and return the count of removed objects."""
+        return 0
+
 
 class LocalStorageBackend(StorageBackend):
     """Filesystem storage backend rooted strictly at base_dir."""
@@ -185,6 +193,65 @@ class LocalStorageBackend(StorageBackend):
     def delete(self, storage_uri: str) -> None:
         target = self._resolve_uri(storage_uri)
         target.unlink(missing_ok=True)
+
+    def _safe_delete_tree(self, rel_dir: str) -> int:
+        normalized_dir = _normalize_storage_key(rel_dir)
+        raw_dir = self.base_dir / normalized_dir
+        if not raw_dir.exists():
+            return 0
+        if raw_dir.is_symlink():
+            raise ValueError(f"Refusing to traverse symlink directory {rel_dir!r}")
+
+        resolved_dir = raw_dir.resolve()
+        try:
+            resolved_dir.relative_to(self.base_dir)
+        except ValueError as exc:
+            raise ValueError(
+                f"Path traversal detected for directory {rel_dir!r}"
+            ) from exc
+        if resolved_dir == self.base_dir or not resolved_dir.is_dir():
+            raise ValueError(f"Invalid document asset directory {rel_dir!r}")
+
+        deleted_count = 0
+        # Walk bottom-up without following symlinks so nothing outside base_dir can be touched.
+        for current_root, dir_names, file_names in os.walk(resolved_dir, topdown=False, followlinks=False):
+            root_path = Path(current_root)
+            resolved_root = root_path.resolve()
+            resolved_root.relative_to(self.base_dir)
+
+            for fname in file_names:
+                file_path = root_path / fname
+                if not file_path.is_symlink():
+                    file_path.resolve().relative_to(self.base_dir)
+                file_path.unlink(missing_ok=True)
+                deleted_count += 1
+
+            for dname in dir_names:
+                sub_path = root_path / dname
+                if sub_path.is_symlink():
+                    sub_path.unlink(missing_ok=True)
+                else:
+                    sub_path.resolve().relative_to(self.base_dir)
+                    sub_path.rmdir()
+
+        resolved_dir.rmdir()
+        return deleted_count
+
+    def delete_document_assets(
+        self,
+        workspace_id: UUID | str,
+        document_id: UUID | str,
+    ) -> int:
+        """Remove original.* and pages/*.png under workspaces/{ws_id}/documents/{doc_id}/ safely."""
+        ws_uuid = str(UUID(str(workspace_id)))
+        doc_uuid = str(UUID(str(document_id)))
+        deleted = 0
+        for rel_prefix in (
+            f"workspaces/{ws_uuid}/documents/{doc_uuid}",
+            f"workspaces/{ws_uuid}/{doc_uuid}",
+        ):
+            deleted += self._safe_delete_tree(rel_prefix)
+        return deleted
 
     def health_check(self) -> tuple[bool, str | None]:
         try:
@@ -312,6 +379,34 @@ class MinioS3StorageBackend(StorageBackend):
             self._client.remove_object(bucket, key)
         except Exception as exc:
             raise StorageError(f"Failed to delete object {storage_uri}: {exc}") from exc
+
+    def delete_document_assets(
+        self,
+        workspace_id: UUID | str,
+        document_id: UUID | str,
+    ) -> int:
+        """Remove all objects stored under a document's workspace prefix in MinIO/S3."""
+        ws_uuid = str(UUID(str(workspace_id)))
+        doc_uuid = str(UUID(str(document_id)))
+        deleted = 0
+        try:
+            if not self._client.bucket_exists(self.bucket):
+                return 0
+            for prefix in (
+                f"workspaces/{ws_uuid}/documents/{doc_uuid}/",
+                f"workspaces/{ws_uuid}/{doc_uuid}/",
+            ):
+                objects = self._client.list_objects(self.bucket, prefix=prefix, recursive=True)
+                for obj in objects:
+                    obj_name = getattr(obj, "object_name", None)
+                    if obj_name:
+                        self._client.remove_object(self.bucket, obj_name)
+                        deleted += 1
+        except Exception as exc:
+            raise StorageError(
+                f"Failed to delete document assets for {ws_uuid}/{doc_uuid}: {exc}"
+            ) from exc
+        return deleted
 
     def health_check(self) -> tuple[bool, str | None]:
         try:

@@ -1,10 +1,12 @@
 """Application settings loaded strictly from environment variables."""
 
 from functools import lru_cache
+import os
+from pathlib import Path
 from typing import Literal
 from urllib.parse import quote_plus
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,9 +29,19 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     INTEGRITY_MODE: str = "demo"
     DEPLOYMENT_BOUNDARY: Literal["trusted_local", "private_network"] = "trusted_local"
-    EXECUTION_MODE: Literal["inprocess", "celery"] = "inprocess"
+    EXECUTION_MODE: Literal["inprocess", "local", "celery"] = "inprocess"
+    DESKTOP_MODE: bool = False
+    DESKTOP_DATA_DIR: str = ""
+    DESKTOP_IPC_TOKEN: str = ""
     CORS_ORIGINS: list[str] = Field(
-        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "tauri://localhost",
+        ]
+    )
+    CORS_ORIGIN_REGEX: str = (
+        r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost|file://.*)$"
     )
 
     # PostgreSQL + pgvector (empty password/URL falls back to local SQLite for unit tests)
@@ -66,7 +78,13 @@ class Settings(BaseSettings):
     MINIO_BUCKET: str = "document-intelligence"
     MINIO_SECURE: bool = False
 
-    # Primary LLM Provider (via env vars only)
+    # Primary LLM / AI Provider (via env vars or Windows Credential Manager)
+    AI_PROVIDER: str = "grok"
+    XAI_BASE_URL: str = "https://api.x.ai/v1"
+    XAI_DEFAULT_MODEL: str = "grok-4.7"
+    XAI_REQUEST_TIMEOUT_SECONDS: float = 90.0
+    XAI_MAX_RETRIES: int = 3
+    XAI_MAX_FILE_MB: int = 50
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL_FAST: str = "gemini-2.5-flash"
@@ -93,6 +111,34 @@ class Settings(BaseSettings):
     # Frontend
     VITE_API_BASE_URL: str = "http://localhost:8000/api/v1"
 
+    @model_validator(mode="after")
+    def _apply_desktop_defaults(self) -> "Settings":
+        """Resolve local storage path under AppData when running in desktop mode."""
+        if self.DESKTOP_MODE and (
+            "LOCAL_STORAGE_PATH" not in self.model_fields_set
+            or not self.LOCAL_STORAGE_PATH.strip()
+        ):
+            storage_dir = self.resolve_desktop_data_dir() / "storage"
+            storage_dir.mkdir(parents=True, exist_ok=True)
+            self.LOCAL_STORAGE_PATH = str(storage_dir)
+        return self
+
+    def resolve_desktop_data_dir(self) -> Path:
+        """Return the base application data directory for desktop mode."""
+        if self.DESKTOP_DATA_DIR.strip():
+            return Path(self.DESKTOP_DATA_DIR.strip()).expanduser()
+        local_appdata = os.getenv("LOCALAPPDATA", "").strip()
+        if local_appdata:
+            return Path(local_appdata) / "DocumentIntelligence"
+        return Path.home() / "AppData" / "Local" / "DocumentIntelligence"
+
+    def _default_sqlite_path(self) -> Path | None:
+        if not self.DESKTOP_MODE:
+            return None
+        db_dir = self.resolve_desktop_data_dir() / "db"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        return db_dir / "doc_intel.db"
+
     @property
     def max_upload_file_bytes(self) -> int:
         return self.MAX_UPLOAD_FILE_MB * 1024 * 1024
@@ -100,6 +146,16 @@ class Settings(BaseSettings):
     @property
     def max_upload_batch_bytes(self) -> int:
         return self.MAX_UPLOAD_BATCH_MB * 1024 * 1024
+
+    @property
+    def effective_database_path(self) -> str:
+        """Return a safe display path for the active database (never exposing credentials)."""
+        sync_url = self.effective_sync_database_url
+        if sync_url.startswith("sqlite:///"):
+            return sync_url[len("sqlite:///") :]
+        if sync_url.startswith("sqlite://"):
+            return sync_url[len("sqlite://") :]
+        return f"postgresql://{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
     @property
     def effective_async_database_url(self) -> str:
@@ -120,6 +176,9 @@ class Settings(BaseSettings):
                 f"postgresql+asyncpg://{user}:{pwd}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}"
                 f"/{self.POSTGRES_DB}"
             )
+        desktop_db = self._default_sqlite_path()
+        if desktop_db is not None:
+            return f"sqlite+aiosqlite:///{desktop_db.as_posix()}"
         return "sqlite+aiosqlite:///./doc_intel.db"
 
     @property
@@ -150,6 +209,9 @@ class Settings(BaseSettings):
                 f"postgresql+psycopg://{user}:{pwd}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}"
                 f"/{self.POSTGRES_DB}"
             )
+        desktop_db = self._default_sqlite_path()
+        if desktop_db is not None:
+            return f"sqlite:///{desktop_db.as_posix()}"
         return "sqlite:///./doc_intel.db"
 
 

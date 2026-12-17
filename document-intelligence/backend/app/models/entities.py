@@ -30,6 +30,7 @@ from app.core.database import (
     PortableUUID,
     PortableUUIDArray,
     PortableVector,
+    ensure_sqlite_pages_fts,
 )
 from app.models.base import Base, utc_now
 
@@ -165,6 +166,11 @@ class Document(Base):
     coverage_records: Mapped[list["CoverageRecord"]] = relationship(
         back_populates="document",
         foreign_keys="[CoverageRecord.workspace_id, CoverageRecord.document_id]",
+        cascade="all, delete-orphan",
+    )
+    ai_remote_files: Mapped[list["AIRemoteFile"]] = relationship(
+        back_populates="document",
+        foreign_keys="[AIRemoteFile.document_id]",
         cascade="all, delete-orphan",
     )
 
@@ -1292,3 +1298,231 @@ event.listen(
     "after_create",
     _SQLITE_CITATIONS_EVIDENCE_TRIGGER_UPDATE.execute_if(dialect="sqlite"),
 )
+
+
+class AIRemoteFile(Base):
+    """Tracks files uploaded to xAI Files API for explicit retention and cleanup."""
+
+    __tablename__ = "ai_remote_files"
+
+    id: Mapped[uuid.UUID] = mapped_column(PortableUUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PortableUUID(),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        PortableUUID(),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="grok", server_default="grok"
+    )
+    remote_file_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    upload_strategy: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="FILES_API", server_default="FILES_API"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ACTIVE", server_default="ACTIVE"
+    )
+    byte_size: Mapped[int] = mapped_column(
+        BigInteger(), nullable=False, default=0, server_default="0"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_ai_remote_files_remote_file_id", "remote_file_id"),
+        Index("ix_ai_remote_files_doc_status", "document_id", "status"),
+        CheckConstraint(
+            "upload_strategy IN ('FILES_API', 'EXTRACTED_TEXT', 'VISION')",
+            name="ck_ai_remote_files_upload_strategy",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'DELETED', 'EXPIRED', 'DELETE_FAILED')",
+            name="ck_ai_remote_files_status",
+        ),
+        CheckConstraint("byte_size >= 0", name="ck_ai_remote_files_byte_size_nonneg"),
+    )
+
+    document: Mapped["Document"] = relationship(
+        back_populates="ai_remote_files",
+        foreign_keys="[AIRemoteFile.document_id]",
+    )
+
+
+class AIUsageLog(Base):
+    """Local telemetry log for Grok API requests, tokens, cache hits, latency, and cost."""
+
+    __tablename__ = "ai_usage_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(PortableUUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        PortableUUID(),
+        ForeignKey("workspaces.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        PortableUUID(),
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="grok", server_default="grok"
+    )
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    operation: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(
+        Integer(), nullable=False, default=0, server_default="0"
+    )
+    cached_tokens: Mapped[int] = mapped_column(
+        Integer(), nullable=False, default=0, server_default="0"
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        Integer(), nullable=False, default=0, server_default="0"
+    )
+    reasoning_tokens: Mapped[int] = mapped_column(
+        Integer(), nullable=False, default=0, server_default="0"
+    )
+    total_tokens: Mapped[int] = mapped_column(
+        Integer(), nullable=False, default=0, server_default="0"
+    )
+    estimated_cost_usd: Mapped[float] = mapped_column(
+        Float(), nullable=False, default=0.0, server_default="0.0"
+    )
+    latency_ms: Mapped[float] = mapped_column(
+        Float(), nullable=False, default=0.0, server_default="0.0"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="SUCCESS", server_default="SUCCESS"
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+    __table_args__ = (
+        Index("ix_ai_usage_logs_ws_created_at", "workspace_id", "created_at"),
+        Index("ix_ai_usage_logs_doc_created_at", "document_id", "created_at"),
+        CheckConstraint(
+            "operation IN ('TEST_CONNECTION', 'SUMMARY', 'QA', 'MULTI_DOC_QA', 'COMPARE', 'CONTRADICTIONS', 'OCR_VISION')",
+            name="ck_ai_usage_logs_operation",
+        ),
+        CheckConstraint(
+            "status IN ('SUCCESS', 'ERROR')",
+            name="ck_ai_usage_logs_status",
+        ),
+        CheckConstraint(
+            "input_tokens >= 0 AND cached_tokens >= 0 AND output_tokens >= 0 AND reasoning_tokens >= 0 AND total_tokens >= 0",
+            name="ck_ai_usage_logs_tokens_nonneg",
+        ),
+    )
+
+
+class Conversation(Base):
+    """Persisted single-document or multi-document Q&A thread."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(PortableUUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PortableUUID(),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    scope_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="DOCUMENT", server_default="DOCUMENT"
+    )
+    document_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        PortableUUIDArray(), nullable=False, default=list, server_default=text("'{}'")
+    )
+    title: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="New Conversation", server_default="New Conversation"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    __table_args__ = (
+        Index("ix_conversations_ws_updated_at", "workspace_id", "updated_at"),
+        CheckConstraint(
+            "scope_type IN ('DOCUMENT', 'MULTI_DOCUMENT')",
+            name="ck_conversations_scope_type",
+        ),
+    )
+
+    messages: Mapped[list["ConversationMessage"]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConversationMessage.created_at",
+    )
+
+
+class ConversationMessage(Base):
+    """Individual user or assistant turn in a persisted Q&A conversation."""
+
+    __tablename__ = "conversation_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(PortableUUID(), primary_key=True, default=uuid.uuid4)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        PortableUUID(),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text(), nullable=False)
+    insufficient_evidence: Mapped[bool] = mapped_column(
+        Boolean(), nullable=False, default=False, server_default=text("false")
+    )
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(
+        PortableJSONB(), nullable=False, default=list, server_default=text("'[]'")
+    )
+    usage: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSONB(), nullable=False, default=dict, server_default=text("'{}'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+    __table_args__ = (
+        Index("ix_conversation_messages_conv_created_at", "conversation_id", "created_at"),
+        CheckConstraint(
+            "role IN ('user', 'assistant')",
+            name="ck_conversation_messages_role",
+        ),
+    )
+
+    conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+
+
+class AppSetting(Base):
+    """Non-secret local user preferences persisted in SQLite."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[Any] = mapped_column(
+        PortableJSONB(), nullable=False, default=dict, server_default=text("'{}'")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+def _create_sqlite_pages_fts_after_table(
+    _target: Any,
+    connection: Any,
+    **_kw: Any,
+) -> None:
+    if connection.dialect.name == "sqlite":
+        ensure_sqlite_pages_fts(connection)
+
+
+event.listen(Page.__table__, "after_create", _create_sqlite_pages_fts_after_table)

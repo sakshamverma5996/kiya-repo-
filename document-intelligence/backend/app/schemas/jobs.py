@@ -28,3 +28,21 @@ class ProcessingJobStatusResponse(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime
+
+
+class JobListResponse(BaseModel):
+    """Response DTO for GET /api/v1/jobs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    jobs: list[ProcessingJobStatusResponse]
+
+
+class CancelJobResponse(BaseModel):
+    """Response DTO for POST /api/v1/jobs/{job_id}/cancel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+    status: JobStatus
+    cancelled: bool

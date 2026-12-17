@@ -45,6 +45,23 @@ class WorkspaceResponse(BaseModel):
     updated_at: datetime
 
 
+class WorkspaceListItemDTO(WorkspaceResponse):
+    """Workspace summary item with aggregate document and page counts."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    document_count: int = Field(default=0, ge=0)
+    total_pages: int = Field(default=0, ge=0)
+
+
+class WorkspaceListResponse(BaseModel):
+    """Response DTO for GET /api/v1/workspaces."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workspaces: list[WorkspaceListItemDTO]
+
+
 class FailedOrSkippedItemDTO(BaseModel):
     """Page/sheet failure or skip detail in workspace coverage."""
 

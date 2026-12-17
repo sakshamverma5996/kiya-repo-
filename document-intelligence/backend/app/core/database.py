@@ -135,12 +135,107 @@ def _is_sqlite_url(url: str) -> bool:
     return url.startswith("sqlite")
 
 
-def _configure_sqlite_pragmas(sync_engine: Engine) -> None:
+def _configure_sqlite_pragmas(sync_engine: Engine, url: str = "") -> None:
+    is_memory = ":memory:" in url
+
     @event.listens_for(sync_engine, "connect")
     def _set_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON;")
-        cursor.close()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON;")
+            cursor.execute("PRAGMA busy_timeout=5000;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL;")
+        finally:
+            cursor.close()
+
+
+SQLITE_PAGES_FTS_DDL = (
+    "CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts "
+    "USING fts5(document_id UNINDEXED, page_number UNINDEXED, raw_text);"
+)
+
+SQLITE_PAGES_FTS_TRIGGERS = (
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_pages_fts_insert
+    AFTER INSERT ON pages
+    BEGIN
+        INSERT INTO pages_fts(document_id, page_number, raw_text)
+        VALUES (NEW.document_id, NEW.page_number, COALESCE(NEW.raw_text, ''));
+    END;
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_pages_fts_update
+    AFTER UPDATE OF raw_text ON pages
+    BEGIN
+        DELETE FROM pages_fts
+        WHERE document_id = OLD.document_id AND page_number = OLD.page_number;
+        INSERT INTO pages_fts(document_id, page_number, raw_text)
+        VALUES (NEW.document_id, NEW.page_number, COALESCE(NEW.raw_text, ''));
+    END;
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_pages_fts_delete
+    AFTER DELETE ON pages
+    BEGIN
+        DELETE FROM pages_fts
+        WHERE document_id = OLD.document_id AND page_number = OLD.page_number;
+    END;
+    """,
+)
+
+
+def ensure_sqlite_pages_fts(sync_connection: Any) -> bool:
+    """Create SQLite FTS5 virtual table and sync triggers when FTS5 is supported."""
+    try:
+        sync_connection.execute(text(SQLITE_PAGES_FTS_DDL))
+        for trigger_sql in SQLITE_PAGES_FTS_TRIGGERS:
+            sync_connection.execute(text(trigger_sql))
+        return True
+    except Exception as exc:
+        logger.debug("SQLite FTS5 not available (%s); using LIKE search fallback.", type(exc).__name__)
+        return False
+
+
+def sync_sqlite_pages_fts(sync_connection: Any, document_id: uuid.UUID | str | None = None) -> bool:
+    """Synchronize SQLite FTS5 rows from `pages` for one document or the entire database."""
+    if not ensure_sqlite_pages_fts(sync_connection):
+        return False
+    if document_id is not None:
+        doc_str = str(document_id)
+        sync_connection.execute(
+            text("DELETE FROM pages_fts WHERE document_id = :doc_id"),
+            {"doc_id": doc_str},
+        )
+        sync_connection.execute(
+            text(
+                "INSERT INTO pages_fts(document_id, page_number, raw_text) "
+                "SELECT document_id, page_number, COALESCE(raw_text, '') "
+                "FROM pages WHERE document_id = :doc_id"
+            ),
+            {"doc_id": doc_str},
+        )
+    else:
+        sync_connection.execute(text("DELETE FROM pages_fts"))
+        sync_connection.execute(
+            text(
+                "INSERT INTO pages_fts(document_id, page_number, raw_text) "
+                "SELECT document_id, page_number, COALESCE(raw_text, '') FROM pages"
+            )
+        )
+    return True
+
+
+async def async_sqlite_pages_fts_exists(session: AsyncSession) -> bool:
+    """Return True if the active session is SQLite and `pages_fts` exists."""
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return False
+    result = await session.execute(
+        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pages_fts' LIMIT 1")
+    )
+    return result.scalar_one_or_none() is not None
 
 
 def create_configured_async_engine(database_url: str | None = None) -> AsyncEngine:
@@ -159,7 +254,7 @@ def create_configured_async_engine(database_url: str | None = None) -> AsyncEngi
 
     engine = create_async_engine(url, **kwargs)
     if _is_sqlite_url(url):
-        _configure_sqlite_pragmas(engine.sync_engine)
+        _configure_sqlite_pragmas(engine.sync_engine, url=url)
     return engine
 
 
@@ -179,7 +274,7 @@ def create_configured_sync_engine(database_url: str | None = None) -> Engine:
 
     engine = create_engine(url, **kwargs)
     if _is_sqlite_url(url):
-        _configure_sqlite_pragmas(engine)
+        _configure_sqlite_pragmas(engine, url=url)
     return engine
 
 

@@ -91,6 +91,15 @@ function resolveBackendLaunch(port, dataDir, ipcToken) {
   const backendDir = path.resolve(__dirname, "..", "..", "backend");
   const venvPython = path.join(backendDir, ".venv", "Scripts", "python.exe");
   const pythonCmd = fs.existsSync(venvPython) ? venvPython : "python";
+  const devEntry = path.join(backendDir, "run_desktop_backend.py");
+  if (fs.existsSync(devEntry)) {
+    return {
+      command: pythonCmd,
+      args: [devEntry, "--host", "127.0.0.1", "--port", String(port)],
+      cwd: backendDir,
+      env,
+    };
+  }
   return {
     command: pythonCmd,
     args: ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", String(port)],

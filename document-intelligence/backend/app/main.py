@@ -55,6 +55,19 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             "Service configured for trusted_local boundary without route auth while APP_HOST=0.0.0.0; bind to 127.0.0.1 or place behind an authenticated private-network proxy before exposing."
         )
 
+    if settings.DESKTOP_MODE and settings.effective_sync_database_url.startswith("sqlite"):
+        try:
+            from sqlalchemy import inspect as sa_inspect
+            from app.core.database import ensure_sqlite_pages_fts, get_sync_engine
+            from app.models import Base
+
+            sync_engine = get_sync_engine()
+            if not sa_inspect(sync_engine).has_table("workspaces"):
+                Base.metadata.create_all(bind=sync_engine)
+            ensure_sqlite_pages_fts(sync_engine)
+        except Exception:
+            logger.exception("Failed to initialize local SQLite schema on desktop startup.")
+
     local_manager: Any = None
     if settings.EXECUTION_MODE == "local":
         try:

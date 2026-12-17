@@ -1,8 +1,8 @@
 # PROJECT STATUS — Document Intelligence Platform
 
 - **Active Product Direction**: Windows Desktop Application (`Electron 35 + React 18 + TypeScript + Vite` + `PyInstaller` FastAPI Sidecar) + SQLite (`WAL` + `FTS5`) + xAI Grok API (`https://api.x.ai/v1`)
-- **Current Stage**: Implementation, Integrated Automated QA & Windows Packaging COMPLETE (awaiting optional live `XAI_API_KEY` validation and target Git remote URL for `git push`)
-- **Git Branch**: `develop`
+- **Current Stage**: Implementation, Integrated Automated QA & Windows Packaging COMPLETE (awaiting optional live `XAI_API_KEY` validation)
+- **Git Branch**: `main` (tracking `origin/main` at `https://github.com/sakshamverma5996/kiya-repo-.git`)
 - **Last Verified Test Runs**:
   - **Backend Non-Postgres / Desktop / Grok / Security / Extraction / Migration / Phase 2A Suite** (`pytest -v --ignore=tests/test_postgres_redis_integration.py`): **74 passed, 1 skipped** (`test_live_xai_grok_connection_smoke` skipped — `XAI_API_KEY` not set), **0 failed** (`98.74s`)
   - **Frontend Build & Contract Parity Suite** (`npm run build && node --test tests/api_client_contract.test.mjs`): **4 passed, 0 failed, 0 skipped** (`tsc --noEmit` + Vite `244.89 kB` bundle + contract check)
@@ -29,5 +29,5 @@
 ## Remaining Notes & Known External Dependencies
 
 1. **Live xAI Grok API Testing**: Blocked solely on providing a live `XAI_API_KEY` (`test_live_xai_grok_connection_smoke` skipped honestly; zero live API costs incurred).
-2. **Git Remote Push**: Local repository has no remote configured yet (`git remote -v` is empty); configure `origin` to push `develop`.
+2. **Git Remote**: Pushed cleanly to `origin/main` (`https://github.com/sakshamverma5996/kiya-repo-.git`).
 3. **Packaged Artifacts**: `frontend/release/`, `backend/dist/`, `backend/build/`, and `backend/*.spec` are excluded from Git via root `.gitignore` (`setup-x64.exe` and `portable-x64.exe` are built locally on disk under `document-intelligence/frontend/release/`).

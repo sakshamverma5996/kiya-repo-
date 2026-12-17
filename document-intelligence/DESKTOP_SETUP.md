@@ -4,10 +4,11 @@
 
 The packaged Windows desktop distribution bundles the Electron UI, React application, and frozen Python backend sidecar (`resources/backend/docintel-backend.exe`).
 
-1. Locate the Windows packaged build under `document-intelligence/frontend/release/`:
-   - Executable / installer: `Document Intelligence-0.1.0-win-x64.exe`
+1. Locate the Windows packaged builds under `document-intelligence/frontend/release/`:
+   - Windows Installer (NSIS, Desktop & Start Menu shortcuts): `Document Intelligence-0.1.0-setup-x64.exe`
+   - Standalone Portable Executable: `Document Intelligence-0.1.0-portable-x64.exe`
    - Unpacked runnable folder: `win-unpacked\Document Intelligence.exe`
-2. Launch `Document Intelligence.exe` (or run the installer first and open the Desktop / Start Menu shortcut).
+2. Launch `Document Intelligence-0.1.0-portable-x64.exe`, install via `Document Intelligence-0.1.0-setup-x64.exe`, or open `win-unpacked\Document Intelligence.exe`.
 3. On startup, the desktop shell automatically:
    - Selects a free loopback port on `127.0.0.1`
    - Generates a fresh per-launch `DESKTOP_IPC_TOKEN`

@@ -1,38 +1,33 @@
 # PROJECT STATUS — Document Intelligence Platform
 
-- **Active Product Direction**: Windows Desktop Application (Tauri v2 + React/TypeScript target) + Local Python Backend (SQLite + PyMuPDF/DOCX/OpenPyXL) + xAI Grok API
-- **Current Stage**: Stage 1 — Architecture Assessment (COMPLETE; ready for Stage 2 approval)
+- **Active Product Direction**: Windows Desktop Application (`Electron 35 + React 18 + TypeScript + Vite` + `PyInstaller` FastAPI Sidecar) + SQLite (`WAL` + `FTS5`) + xAI Grok API (`https://api.x.ai/v1`)
+- **Current Stage**: Implementation, Integrated Automated QA & Windows Packaging COMPLETE (awaiting optional live `XAI_API_KEY` validation and target Git remote URL for `git push`)
 - **Git Branch**: `develop`
-- **Last Verified Test Baseline**:
-  - Phase 2A Isolated SQLite + Reliability Suite: `61 passed, 4 skipped, 0 failed` (`90.18s`)
-  - Live PostgreSQL 16 + `pgvector` + Redis 7 + Celery (`--pool=solo`) Suite: `4 passed, 0 failed, 0 skipped` (`51.04s`)
+- **Last Verified Test Runs**:
+  - **Backend Non-Postgres / Desktop / Grok / Security / Extraction / Migration / Phase 2A Suite** (`pytest -v --ignore=tests/test_postgres_redis_integration.py`): **74 passed, 1 skipped** (`test_live_xai_grok_connection_smoke` skipped — `XAI_API_KEY` not set), **0 failed** (`98.74s`)
+  - **Frontend Build & Contract Parity Suite** (`npm run build && node --test tests/api_client_contract.test.mjs`): **4 passed, 0 failed, 0 skipped** (`tsc --noEmit` + Vite `244.89 kB` bundle + contract check)
+  - **Legacy Infrastructure Suite (Phase 2A)** (`pytest -v tests/test_postgres_redis_integration.py` against live PostgreSQL 16 + pgvector + Redis 7 + Celery `--pool=solo`): **4 passed, 0 failed, 0 skipped** (`51.04s`)
+  - **Packaged Windows Sidecar Smoke Test**: `PACKAGED_ELECTRON_BACKEND_OK` (`frontend/release/win-unpacked/resources/backend/docintel-backend.exe` initialized empty SQLite DB, enforced `401` without `X-Desktop-Token`, served `/health` & `/settings`)
 
 ---
 
-## Milestone Progress
+## Feature & Milestone Verification Tracker
 
-| Milestone / Stage | Status | Notes / Verification |
-|---|---|---|
-| Phase 0 — Architecture & Shared Contracts | DONE (Superseded direction in Stage 1) | Original multi-agent architecture docs & schemas archived cleanly in Git history |
-| Phase 1 & 1.1 — Core Backend, Schema Migrations & Live PG/Redis Check | DONE (`ce6609b`) | Verified FastAPI API, 14 ORM models, Alembic migrations, PostgreSQL 16 + pgvector, Redis + Celery |
-| Phase 2A — Durable Document Processing & Ingestion Reliability | DONE (`955a2ca`, `5623a41`) | Streaming batch PDF ingestion, retry/backoff, idempotency, state machine, `reviews/phase-2a-ingestion-reliability-report.md` |
-| **Stage 1 — Desktop + Grok Architecture Assessment** | **DONE** | Assessed repo, Windows toolchain, Tauri vs Electron, SQLite, local jobs, and `docs.x.ai` Grok API in `reviews/desktop-grok-architecture-assessment.md` |
-| Stage 2 — Grok Provider Integration Foundation | NEXT (Pending review) | Build `ai_providers/` abstraction, Windows Credential Manager (`keyring`), mocked & live API smoke checks |
-| Stage 3 — Windows Desktop Shell & Local Job Manager | PENDING | Rust/Tauri v2 toolchain check, React+TS setup, FastAPI sidecar lifecycle, `LocalJobManager` |
-| Stage 4 — Local Persistence (SQLite WAL + FTS5 + Usage/Remote File Tables) | PENDING | Preserve existing data; migrate desktop defaults without breaking schema parity |
-| Stage 5 — Intelligence Workflows & Citation Validator | PENDING | Grok summarization, single/multi-doc Q&A, structured extraction, contradiction comparison, Vision OCR fallback |
-| Stage 6 — Desktop UI (6 Screens) | PENDING | Dashboard, Library, Viewer, Intelligence, Multi-Doc Workspace, Settings |
-| Stage 7 — End-to-End Windows Packaging & Acceptance Tests | PENDING | Live E2E Windows verification before deprecating Redis/Celery/PostgreSQL runtime dependencies |
+| Feature / Workstream | Status | Owner | Dependencies | Key Files | Verification Summary |
+|---|---|---|---|---|---|
+| Phase 0–2A Baseline & Batch Reliability | VERIFIED | Coordinator / Agents 1, 2, 5 | PyMuPDF, SQLAlchemy, Alembic | `workers/{ingestion_runner,job_state,celery_app}.py` | 61 passed SQLite + 4 passed live PG/Redis/Celery (`955a2ca`, `5623a41`) |
+| Desktop + Grok Architecture & Contracts | VERIFIED | Coordinator | `docs.x.ai` research | `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_CONTRACTS.md` | Published & enforced via `api_client_contract.test.mjs` |
+| Backend Local Storage (SQLite WAL, FTS5, Migration `0002`, IPC Auth, APIs) | VERIFIED | Agent 1 | `sqlalchemy`, `aiosqlite`, `alembic`, `keyring` | `backend/app/{core,models,schemas,api}/`, `0002_desktop_grok_tables.py` | Alembic upgrade/downgrade/upgrade & desktop E2E/IPC tests pass |
+| Local Background Worker (`LocalJobManager`), Cancel, Recovery & Extractors | VERIFIED | Agent 2 | `PyMuPDF`, `python-docx`, `openpyxl` | `backend/app/workers/local_job_manager.py`, `services/{document,extraction,ocr,tables}/` | Cancellation, retry backoff, startup recovery & multi-format extraction pass |
+| Grok API Provider (`https://api.x.ai/v1`), CredentialStore & CitationValidator | TESTED (Mocked) / BLOCKED (Live Key) | Agent 3 | `httpx`, `keyring` (`WinVault`) | `backend/app/ai_providers/`, `services/{summarization,evidence,conflicts,verification}/` | All mocked `MockTransport` & `CitationValidator` tests pass; live API skipped without `XAI_API_KEY` |
+| 6-Screen React/TypeScript Desktop UI & Electron Shell | TESTED / PACKAGED | Agent 4 | React 18, Vite 6, Electron 35 | `frontend/src/`, `frontend/electron/` | `tsc --noEmit`, `vite build`, & contract parity suite pass 4/4 |
+| Integrated QA, Security Boundary & Contract Tests | VERIFIED | Agent 5 | `pytest`, `httpx`, `node:test` | `backend/tests/test_*.py`, `frontend/tests/api_client_contract.test.mjs` | 74 passed, 1 skipped (backend); 4 passed (frontend) |
+| Windows Sidecar & Installer Packaging (`NSIS` + `Portable`) | VERIFIED (Binary & Sidecar) | Coordinator | `PyInstaller 6.22.3`, `electron-builder 26.18.0` | `backend/run_desktop_backend.py`, `scripts/build_windows_desktop.ps1` | Built `Document Intelligence-0.1.0-setup-x64.exe` (`198.3 MB`) & `Document Intelligence-0.1.0-portable-x64.exe` (`180.7 MB`); packaged sidecar verified live |
 
 ---
 
-## Current Architecture Snapshot
+## Remaining Notes & Known External Dependencies
 
-- **Backend Implemented**: FastAPI (`/api/v1/health`, `/ready`, `/workspaces`, `/documents/upload`, `/documents/{id}`, `/documents/{id}/pages/{n}/image`, `/documents/{id}/content`, `/jobs/{id}`), PyMuPDF/DOCX/XLSX/CSV/TXT extraction pipeline, batch-resumable `ingestion_runner.py`, Celery integration, dialect-portable ORM (`PostgreSQL 16` and `SQLite`).
-- **Scaffolds Not Yet Populated**: `frontend/` and `backend/app/services/{evidence,indexing,retrieval,summarization,conflicts,verification}/` contain `.gitkeep` markers only.
-- **Environment Tooling Verified on Windows**:
-  - `node v24.19.0`, `npm 11.17.0`
-  - Python `3.14.6` (`.venv` with `fastapi`, `uvicorn`, `pymupdf`, `openpyxl`, `python-docx`, `sqlalchemy`, `aiosqlite`; `keyring` to be added in Stage 2)
-  - Microsoft Edge WebView2 `159.0.4402.55` installed
-  - `rustc` / `cargo` not yet installed (required for Tauri v2 in Stage 3)
-  - Docker (`docintel-postgres`, `docintel-redis`) preserved running/intact during assessment
+1. **Live xAI Grok API Testing**: Blocked solely on providing a live `XAI_API_KEY` (`test_live_xai_grok_connection_smoke` skipped honestly; zero live API costs incurred).
+2. **Git Remote Push**: Local repository has no remote configured yet (`git remote -v` is empty); configure `origin` to push `develop`.
+3. **Packaged Artifacts**: `frontend/release/`, `backend/dist/`, `backend/build/`, and `backend/*.spec` are excluded from Git via root `.gitignore` (`setup-x64.exe` and `portable-x64.exe` are built locally on disk under `document-intelligence/frontend/release/`).
